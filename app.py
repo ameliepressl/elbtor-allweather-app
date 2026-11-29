@@ -19,6 +19,31 @@ import engine as E
 # Links to fill in before submission (shown in the sidebar and the Methodology tab)
 GITHUB_URL = 'https://github.com/ameliepressl/elbtor-allweather-app'
 NOTEBOOK_NAME = '2270_FM_Elbtor_AllWeather_v5.ipynb'
+
+# Prospectus Table 2 (base case, Feb 2014 - Oct 2026) as printed: (value, decimals shown, kind).
+# The "Notebook check" tab recomputes the base case and compares it with these numbers.
+# If the group updates the prospectus, update this one dictionary.
+PROSPECTUS = {
+    ('Strategy', 'Annualized average return'): (2.65, 2, 'pct'),
+    ('Strategy', 'CAGR'): (2.63, 2, 'pct'),
+    ('Strategy', 'Volatility'): (3.35, 2, 'pct'),
+    ('Strategy', 'Sharpe ratio'): (0.60, 2, 'num'),
+    ('Strategy', 'Alpha (p.a.)'): (0.55, 2, 'pct'),
+    ('Strategy', 'Alpha t-stat'): (0.81, 2, 'num'),
+    ('Strategy', 'Beta'): (0.38, 2, 'num'),
+    ('Strategy', 'Information ratio'): (0.23, 2, 'num'),
+    ('Strategy', 'IR (active return / tracking error)'): (-0.40, 2, 'num'),
+    ('Strategy', 'Tracking error'): (4.46, 2, 'pct'),
+    ('Strategy', 'Maximum drawdown'): (8.9, 1, 'pct'),
+    ('Strategy', 'Beta vs MSCI World (EUR)'): (0.10, 2, 'num'),
+    ('Strategy', 'Average risk-free rate'): (0.65, 2, 'pct'),
+    ('Benchmark', 'Annualized average return'): (4.44, 2, 'pct'),
+    ('Benchmark', 'CAGR'): (4.35, 2, 'pct'),
+    ('Benchmark', 'Volatility'): (6.07, 2, 'pct'),
+    ('Benchmark', 'Sharpe ratio'): (0.62, 2, 'num'),
+    ('Benchmark', 'Maximum drawdown'): (17.6, 1, 'pct'),
+    ('Benchmark', 'Beta vs MSCI World (EUR)'): (0.31, 2, 'num'),
+}
 # ----------------------------------------------------------------------------------
 
 C_STRAT, C_BENCH = '#0B2545', '#8DA9C4'
@@ -70,6 +95,26 @@ def run(strategy_kw_items, bench_equity, eval_start, eval_end):
         kw['assets'] = list(kw['assets'])
     bench_w = {'equity': bench_equity, 'bond_broad': 1 - bench_equity}
     return E.evaluate(rets, rf_ann, rf_daily, kw, bench_w, eval_start, eval_end)
+
+
+@st.cache_data(show_spinner='Checking the base case against the notebook …')
+def notebook_check():
+    """Base case over the notebook's full sample, compared with the prospectus, plus the look-ahead test."""
+    rets, rf_ann, rf_daily, _ = get_data()
+    full = E.evaluate(rets, rf_ann, rf_daily)          # notebook defaults, no user input
+    passed_la, cut = E.lookahead_test(rets, rf_ann, full['inception'])
+    rows = []
+    for (col, row), (ref, dec, kind) in PROSPECTUS.items():
+        val = full['table'].loc[row, col] * (100 if kind == 'pct' else 1)
+        tol = 0.5 * 10 ** (-dec) + 1e-9                  # half a unit of the last printed digit
+        diff = val - ref
+        status = '✓' if abs(diff) <= tol else ('≈' if abs(diff) <= 4 * tol else '✗')
+        unit = '%' if kind == 'pct' else ''
+        rows.append({'Portfolio': col, 'Measure': row, 'Prospectus': f'{ref:.{dec}f}{unit}',
+                     'App (recomputed)': f'{val:.{dec + 2}f}{unit}', 'Match': status})
+    tbl = pd.DataFrame(rows)
+    r = full['r_s']
+    return tbl, passed_la, cut, r.index[0], r.index[-1], len(r)
 
 
 try:
@@ -169,9 +214,12 @@ st.title('Hanseatic All-Weather Strategy')
 st.markdown('Inverse-volatility (risk-parity) portfolio of global equities, German Bunds and physical gold, '
             'for conservative German foundations. **Change the assumptions on the left** to see how the '
             'result and the comparison with the benchmark respond.')
+chk_tbl, chk_la, chk_cut, chk_first, chk_last, chk_n = notebook_check()
+n_ok = (chk_tbl['Match'] == '✓').sum()
 if is_base:
-    st.info('You are looking at the **prospectus base case**. The numbers match Table 2 of the prospectus '
-            'when the full period is selected.', icon='📘')
+    st.info(f'You are looking at the **prospectus base case**. Over the full period it reproduces '
+            f'**{n_ok} of {len(chk_tbl)}** figures of prospectus Table 2 '
+            f'(see the *Notebook check* tab).', icon='📘')
 else:
     st.caption('Grey figures in brackets show the prospectus base case over the same period.')
 
@@ -231,8 +279,9 @@ st.caption(f"€1 grew to **€{cum_s.iloc[-1]:.2f}** with the strategy and **�
            f"with the benchmark ({r_s.index[0]:%b %Y} – {r_s.index[-1]:%b %Y}, {len(r_s)} trading days).")
 
 # ---------------------------------------------------------------- tabs ------------
-tab_perf, tab_alloc, tab_risk, tab_years, tab_impl, tab_method = st.tabs(
-    ['Performance table', 'Allocation', 'Risk', 'Calendar years', 'Costs & attribution', 'Methodology'])
+(tab_perf, tab_pay, tab_reg, tab_alloc, tab_risk, tab_years, tab_impl, tab_check,
+ tab_method) = st.tabs(['Performance table', 'Foundation payout', 'Market regimes', 'Allocation', 'Risk',
+                        'Calendar years', 'Costs & attribution', '✓ Notebook check', 'Methodology'])
 
 with tab_perf:
     show = pd.DataFrame({'Your strategy': T['Strategy'], bench_name: T['Benchmark']})
@@ -263,6 +312,114 @@ with tab_perf:
     st.download_button('Download daily returns (CSV)',
                        pd.DataFrame({'strategy': r_s, 'benchmark': r_b, 'rf': res['rf_s']}).to_csv(),
                        'allweather_daily_returns.csv', 'text/csv')
+
+with tab_pay:
+    st.markdown('**Can the endowment fund its payouts?** A foundation pays out every year and must keep the '
+                'real value of its capital. Choose a payout and see how the endowment would have evolved, '
+                'paid out monthly at each month-end, with the strategy and with the benchmark.')
+    c = st.columns(4)
+    endow = c[0].number_input('Initial endowment (€ m)', min_value=1.0, max_value=1000.0, value=10.0,
+                              step=1.0, key='pay_endow')
+    rate = c[1].slider('Annual payout (%)', 0.0, 6.0, 3.5, 0.25, key='pay_rate')
+    rule = c[2].radio('Payout rule', ['real', 'pct'], key='pay_rule',
+                      format_func={'real': 'Fixed amount, rises with inflation',
+                                   'pct': '% of current value'}.get,
+                      help='Fixed amount: the payout in year 1 is the chosen % of the initial endowment and '
+                           'then grows with inflation (stable budget for grantees). % of current value: the '
+                           'payout moves with the markets.')
+    infl = c[3].slider('Inflation (% p.a.)', 0.0, 5.0, 2.0, 0.25, key='pay_infl',
+                       help='Constant assumption used to index the payout and to express values in real terms. '
+                            'Actual euro-area inflation was far higher in 2022-23.')
+    paths = {'Strategy': (E.payout_path(r_s, rate / 100, rule, infl / 100, endow), C_STRAT, 'solid'),
+             bench_name: (E.payout_path(r_b, rate / 100, rule, infl / 100, endow), C_BENCH, 'solid')}
+    if not is_base:
+        paths['Base case (prospectus)'] = (E.payout_path(base['r_s'], rate / 100, rule, infl / 100, endow),
+                                           C_BASE, 'dot')
+    fp = go.Figure()
+    for name, (p, color, dash) in paths.items():
+        fp.add_trace(go.Scatter(x=p.index, y=p['real_value'], name=name,
+                                line=dict(color=color, width=1.5 if dash == 'dot' else 2, dash=dash),
+                                hovertemplate='€%{y:.2f}m'))
+    fp.add_hline(y=endow, line=dict(color='#BBBBBB', width=1),
+                 annotation_text='initial real value', annotation_position='bottom right')
+    fp.update_layout(height=430, hovermode='x unified', template='plotly_white',
+                     yaxis_title='€ m (real)', legend=dict(orientation='h', y=1.02, yanchor='bottom'),
+                     title=dict(text='Real value of the endowment after payouts', y=0.98, yanchor='top'),
+                     margin=dict(l=10, r=10, t=85, b=10))
+    st.plotly_chart(fp, width='stretch')
+    st.caption(f'Real values are in euros of {inc:%b %Y}, deflated with the chosen inflation rate.')
+
+    def pay_summary(p):
+        rv = p['real_value']
+        return {'Final value (nominal, € m)': f"{p['value'].iloc[-1]:.2f}",
+                'Final value (real, € m)': f"{rv.iloc[-1]:.2f}",
+                'Real value vs start': f"{rv.iloc[-1] / endow - 1:+.1%}",
+                'Lowest real value (€ m)': f"{rv.min():.2f}",
+                'Largest fall in real value': f"{(1 - rv / rv.cummax()).max():.1%}",
+                'Total paid out (nominal, € m)': f"{p['cum_paid'].iloc[-1]:.2f}",
+                'Total paid out (real, € m)': f"{p['cum_real_paid'].iloc[-1]:.2f}"}
+    c1, c2 = st.columns([1.3, 1])
+    c1.dataframe(pd.DataFrame({n: pay_summary(p) for n, (p, _, _) in paths.items()}), width='stretch')
+    ps, pb = paths['Strategy'][0], paths[bench_name][0]
+    ks, kb = ps['real_value'].iloc[-1] / endow - 1, pb['real_value'].iloc[-1] / endow - 1
+    fall_s = (1 - ps['real_value'] / ps['real_value'].cummax()).max()
+    fall_b = (1 - pb['real_value'] / pb['real_value'].cummax()).max()
+    verdict = ('preserved' if ks >= 0 else 'did not preserve')
+    c2.markdown(
+        f"With a **{rate:.2f}%** payout ({'indexed to' if rule == 'real' else 'as a share of current value, at'} "
+        f"{infl:.2f}% inflation), the strategy **{verdict}** the real value of the endowment "
+        f"({ks:+.1%}), against {kb:+.1%} for the benchmark.\n\n"
+        f"Its largest fall in real value was **{fall_s:.1%}** against **{fall_b:.1%}**. "
+        + ("This is the trade-off of the strategy: smaller setbacks for the trustees, but less return to fund "
+           "payouts. " if (fall_s < fall_b and ks < kb) else
+           "Here the strategy had both smaller setbacks and more capital left. " if (fall_s < fall_b) else
+           "Here the strategy did not reduce the setbacks. ")
+        + "Try the payout at which each portfolio just keeps its real value.")
+    c2.caption('Payouts are taken from the portfolio at each month-end (1/12 of the annual amount). '
+               'No taxes or fund-level fees beyond the modelled trading costs.')
+
+with tab_reg:
+    st.markdown('**Does the result depend on one period?** Performance in the four market regimes of the '
+                'prospectus (Table 4), for the current settings. Periods are cut to the chosen evaluation window; '
+                'partial periods are annualized.')
+    series = {'Your strategy': r_s}
+    if not is_base:
+        series['Base case (prospectus)'] = base['r_s']
+    series[bench_name] = r_b
+    reg = E.regime_stats(series, rf_daily)
+    if reg.empty:
+        st.info('The selected period is too short for a regime breakdown.')
+    else:
+        colors = {'Your strategy': C_STRAT, 'Base case (prospectus)': C_BASE, bench_name: C_BENCH}
+        fr = make_subplots(rows=1, cols=2, subplot_titles=('CAGR (% p.a.)', 'Sharpe ratio'), horizontal_spacing=0.08)
+        regimes_present = list(dict.fromkeys(reg.index.get_level_values(0)))
+        short = {k: k.split(' (')[0] + '<br>' + k.split(' (')[1].rstrip(')') for k in regimes_present}
+        for lab in series:
+            sub = reg.xs(lab, level=1).reindex(regimes_present)
+            for j, (m, scale) in enumerate([('CAGR', 100), ('Sharpe', 1)], start=1):
+                fr.add_trace(go.Bar(x=[short[k] for k in regimes_present], y=sub[m] * scale, name=lab,
+                                    marker_color=colors[lab], marker_line=dict(color='white', width=2),
+                                    showlegend=(j == 1), legendgroup=lab,
+                                    hovertemplate=lab + ': %{y:.2f}<extra></extra>'), 1, j)
+        fr.update_layout(barmode='group', height=460, template='plotly_white',
+                         legend=dict(orientation='h', y=-0.2, yanchor='top', x=0),
+                         margin=dict(l=10, r=10, t=40, b=40))
+        st.plotly_chart(fr, width='stretch')
+        tbl = reg.copy()
+        tbl['CAGR'] = tbl['CAGR'].map('{:.2%}'.format)
+        tbl['Volatility'] = tbl['Volatility'].map('{:.2%}'.format)
+        tbl['Sharpe'] = tbl['Sharpe'].map('{:.2f}'.format)
+        tbl['Days'] = tbl['Days'].astype(int)
+        tbl.index = tbl.index.set_names(['Regime', 'Portfolio'])
+        st.dataframe(tbl, width='stretch')
+        sh = reg['Sharpe'].unstack()
+        wins = [k.split(' (')[0] for k in regimes_present
+                if sh.loc[k, 'Your strategy'] > sh.loc[k, bench_name]]
+        st.markdown(f"Your strategy had a higher Sharpe ratio than the benchmark in **{len(wins)} of "
+                    f"{len(regimes_present)}** regimes" + (f": {', '.join(wins)}." if wins else '.')
+                    + ' A setting that only wins in one regime, such as the 2023- gold rally, is fragile.')
+        st.caption('Same formulas as notebook Table 4: CAGR = compounded return annualized with 252 days; '
+                   'Sharpe on daily excess returns over the ECB deposit rate × √252.')
 
 with tab_alloc:
     strat = res['strat']
@@ -349,6 +506,27 @@ with tab_impl:
                             'Average cash weight': f"{impl['Average cash weight']:.1%}"}, name='value'),
                  width='stretch')
     c2.caption('Turnover and cost drag exclude the initial purchase.')
+
+with tab_check:
+    st.markdown(f"**Is the app consistent with the notebook?** Independently of the settings on the left, the app "
+                f"recomputes the base case over the notebook's full sample ({chk_first:%d %b %Y} – "
+                f"{chk_last:%d %b %Y}, {chk_n} trading days) with the functions copied from `{NOTEBOOK_NAME}`, "
+                f"and compares every figure of prospectus Table 2 with it.")
+    c1, c2, c3 = st.columns(3)
+    c1.metric('Figures matching the prospectus', f'{n_ok} / {len(chk_tbl)}')
+    c2.metric('Look-ahead test (notebook 9.1)', 'passed' if chk_la else 'FAILED')
+    c3.metric('Data used', 'live API' if info['source'] == 'live' else 'saved snapshot')
+
+    def _style(col):
+        return ['color: #1E7B34; font-weight: 600' if v == '✓' else
+                'color: #B7791F; font-weight: 600' if v == '≈' else 'color: #B42318; font-weight: 600'
+                for v in col]
+    st.dataframe(chk_tbl.style.apply(_style, subset=['Match']), width='stretch', hide_index=True,
+                 height=36 * (len(chk_tbl) + 1) + 3)
+    st.caption(f"✓ = equal to the prospectus at the printed precision (difference at most half a unit of the last "
+               f"digit); ≈ = within a few units of that digit, typically because Yahoo Finance revised historical "
+               f"prices or distributions after the notebook was run; ✗ = different. Look-ahead test: all returns "
+               f"after {chk_cut:%d %b %Y} are altered, and the strategy's value up to that date must stay the same.")
 
 with tab_method:
     st.markdown(f"""

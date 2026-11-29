@@ -285,6 +285,73 @@ def evaluate(rets, rf_ann, rf_daily, strategy_kw=None, bench_weights=None, eval_
             'rf_s': rf_s, 'table': table, 'impl': impl}
 
 
+# --- Table 4: performance by market regime (notebook cell c028) ----------------------
+REGIMES = {'QE and low rates (2014-2015)': ('1900-01-01', '2015-12-31'),
+           'Negative rates (2016-2021)': ('2016-01-01', '2021-12-31'),
+           'Inflation shock (2022)': ('2022-01-01', '2022-12-31'),
+           'Normalisation (2023-)': ('2023-01-01', '2100-12-31')}
+
+
+def regime_stats(series, rf_s, min_days=20):
+    """series: dict label -> daily returns. Same formulas as notebook Table 4."""
+    rows = {}
+    for name, (a, b) in REGIMES.items():
+        for lab, r in series.items():
+            rr = r.loc[a:b]
+            if len(rr) < min_days:
+                continue
+            rf_ = rf_s.loc[rr.index]
+            rows[(name, lab)] = {'CAGR': (1 + rr).prod() ** (252 / len(rr)) - 1,
+                                 'Volatility': rr.std() * np.sqrt(252),
+                                 'Sharpe': (rr - rf_).mean() / (rr - rf_).std() * np.sqrt(252),
+                                 'Days': len(rr)}
+    return pd.DataFrame(rows).T
+
+
+# --- Section 9 (1): look-ahead test, as in the notebook -------------------------------
+def lookahead_test(rets, rf_ann, inception, strategy_kw=None):
+    """Alter every return after a cut-off date; the NAV up to that date must be unchanged."""
+    strategy_kw = strategy_kw or {}
+    nav = run_strategy(rets, rf_ann, start=inception, **strategy_kw)['nav']
+    idx = nav.index
+    cut = idx[len(idx) // 2]
+    rets_mod = rets.copy()
+    rets_mod.loc[rets_mod.index > cut] = rets_mod.loc[rets_mod.index > cut] * -3 + 0.01
+    nav_mod = run_strategy(rets_mod, rf_ann, start=inception, **strategy_kw)['nav']
+    return bool(np.allclose(nav_mod.loc[:cut], nav.loc[:cut])), cut
+
+
+# --- New in the app: endowment with annual payouts (foundation view) ------------------
+def payout_path(r, payout_rate, rule='real', inflation=0.02, start_value=10.0):
+    """Endowment that pays out monthly at each month-end.
+    r            daily portfolio returns (net), first day = first day after inception
+    payout_rate  annual payout as a share of the initial endowment ('real') or of current value ('pct')
+    rule         'real': fixed amount, indexed to inflation  |  'pct': payout_rate x current value
+    inflation    constant annual inflation used for indexing and for real values
+    Returns DataFrame with nominal value, real value and cumulative payouts (in the units of start_value)."""
+    dates = r.index
+    month_end = rebalance_flags(dates, 'M').values
+    t0 = dates[0] - pd.Timedelta(days=1)
+    yrs = ((dates - t0).days / 365.25).values
+    defl = (1 + inflation) ** yrs
+    R = r.values
+    v = start_value
+    value = np.empty(len(R)); paid = np.zeros(len(R))
+    for i in range(len(R)):
+        v = v * (1 + R[i])
+        if month_end[i] and v > 0:
+            p = (start_value * payout_rate / 12 * defl[i]) if rule == 'real' else v * payout_rate / 12
+            p = min(p, v)
+            v -= p
+            paid[i] = p
+        value[i] = v
+    out = pd.DataFrame({'value': value, 'paid': paid, 'real_value': value / defl,
+                        'real_paid': paid / defl}, index=dates)
+    out['cum_paid'] = out['paid'].cumsum()
+    out['cum_real_paid'] = out['real_paid'].cumsum()
+    return out
+
+
 def fmt_value(row, x):
     if pd.isna(x):
         return '–'

@@ -30,12 +30,24 @@ weights and risk shares, drawdowns, calendar-year returns, costs and attribution
 
 Every chart is also compared with the prospectus base case, and *Reset* restores it.
 
+Three tabs go beyond the parameter sliders:
+
+- **Foundation payout** – choose an endowment, an annual payout (fixed and inflation-indexed, or a % of
+  current value) and an inflation rate, and see whether the strategy and the benchmark would have
+  preserved the real value of the capital, and how deep the setbacks were.
+- **Market regimes** – CAGR, volatility and Sharpe ratio in the four regimes of prospectus Table 4
+  (QE, negative rates, 2022, normalisation) for the current settings.
+- **✓ Notebook check** – recomputes the base case over the full sample and compares all figures
+  with prospectus Table 2 (✓ / ≈ / ✗), and runs the notebook's look-ahead test.
+
 ## Consistency with the notebook
 
 `engine.py` contains `target_weights`, `rebalance_flags`, `backtest`, `run_strategy` and
 `perf_stats` copied unchanged from the notebook, together with the same data cleaning and
 total-return construction. With the default settings the app reproduces Table 2 of the
-prospectus (CAGR 2.63%, volatility 3.35%, Sharpe 0.60, max drawdown 8.9%).
+prospectus (CAGR 2.63%, volatility 3.35%, Sharpe 0.60, max drawdown 8.9%). The *Notebook check*
+tab verifies this live; the reference values sit in the `PROSPECTUS` dictionary at the top of `app.py`
+and must be updated if the prospectus changes.
 
 ## Data
 
