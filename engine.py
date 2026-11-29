@@ -1,11 +1,12 @@
 """
-Calculation engine of the Hanseatic All-Weather app.
+Calculation engine of the Elbtor All-Weather Reserve app.
 
-Every function below is copied from the group notebook
-`2270_FM_Elbtor_AllWeather_v5.ipynb` (Sections 1-5). Only two things are new:
-  * the data download is wrapped in a function (`load_data`) so the app can cache it;
-  * `inception_date` and `evaluate` bundle the notebook's Section 3-5 steps.
-The formulas are unchanged, so the app's base case reproduces the prospectus numbers.
+The data, strategy and performance functions below are copied unchanged from the group notebook
+`2270_FM_Elbtor_AllWeather_v7.ipynb`. What is added for the app:
+  * the data download is wrapped in functions (`download_raw`, `build_returns`) so the app can cache it;
+  * `evaluate`, `holding_table`, `period_table` and `regime_stats` bundle notebook cells
+    c014-c018, c021, c023 and c034 so they can be rerun with the user's assumptions.
+With the default assumptions the app reproduces the notebook's (and the prospectus') numbers.
 """
 import numpy as np
 import pandas as pd
@@ -14,6 +15,7 @@ import pandas as pd
 START_DATE = '2013-01-01'
 END_DATE = '2026-10-31'
 WARMUP_DAYS = 252
+EVAL_START = '2016-10-31'   # headline window: invest at the close of 31 Oct 2016 -> Nov 2016 - Oct 2026
 
 TICKERS = {'equity':     'EUNL.DE',   # iShares Core MSCI World UCITS ETF (Acc), EUR
            'bonds':      'EXHC.DE',   # iShares eb.rexx Government Germany 2.5-5.5yr UCITS ETF (DE)
@@ -34,6 +36,9 @@ FUNDING_FLOOR = True
 
 BENCH_WEIGHTS = {'equity': 0.30, 'bond_broad': 0.70}
 BENCH_FREQ = 'M'
+
+HOLDING_YEARS = 3                  # recommended minimum holding period (strategic reserve)
+MGMT_FEE_ILLUSTRATIVE = 0.003      # illustrative management fee (not part of the backtest)
 
 LABELS = {'equity': 'MSCI World (EUR)', 'bonds': 'German govt 2.5-5.5y', 'gold': 'Xetra-Gold',
           'bond_short': 'German govt 1.5-2.5y', 'bond_broad': 'Euro govt (all maturities)'}
@@ -210,7 +215,7 @@ def perf_stats(r, rf, rb=None):
     s = {'Annualized average return': r.mean() * 252,
          'CAGR': wealth.iloc[-1] ** (252 / len(r)) - 1,
          'Volatility': r.std() * np.sqrt(252),
-         'Sharpe ratio': ex.mean() * 252 / (ex.std() * np.sqrt(252)),
+         'Sharpe ratio': ex.mean() * 252 / (ex.std() * np.sqrt(252)) if ex.std() > 0 else np.nan,
          'Maximum drawdown': ((hwm - wealth) / hwm).max()}
     if rb is not None:
         exb = rb - rf
@@ -230,7 +235,7 @@ def perf_stats(r, rf, rb=None):
 
 
 PCT_ROWS = ['Annualized average return', 'CAGR', 'Volatility', 'Maximum drawdown', 'Alpha (p.a.)',
-            'Tracking error', 'Average risk-free rate']
+            'Tracking error', 'Return above cash (CAGR difference)']
 
 
 def drawdown(r):
@@ -238,54 +243,129 @@ def drawdown(r):
     return -(w.cummax() - w) / w.cummax()
 
 
-# --- Sections 3-5 bundled for the app -----------------------------------------------
+# --- Inception rule (notebook cell c014) ---------------------------------------------
 def inception_date(rets, eval_start=None):
-    """Notebook rule: first month-end after a full warm-up year. The app may only move it later."""
+    """First month-end after a full warm-up year (notebook: FULL_INCEPTION) that lies in the month before
+    eval_start or later, so that the first return falls in the month of eval_start.
+    eval_start=None gives FULL_INCEPTION. The notebook's headline rule is headline_inception()."""
     month_ends = rebalance_flags(rets.index, 'M')
-    ok = (np.arange(len(rets)) >= WARMUP_DAYS) & month_ends.values
-    if eval_start is not None:      # invest at the last close of the month before eval_start
-        ok &= rets.index.to_period('M') >= pd.Period(pd.Timestamp(eval_start), 'M') - 1
-    return rets.index[ok][0]
+    eligible = (np.arange(len(rets)) >= WARMUP_DAYS) & month_ends.values
+    if eval_start is not None:
+        eligible &= rets.index.to_period('M') >= pd.Period(pd.Timestamp(eval_start), 'M') - 1
+    return rets.index[eligible][0]
 
 
-def evaluate(rets, rf_ann, rf_daily, strategy_kw=None, bench_weights=None, eval_start=None, eval_end=None):
-    """Runs strategy and benchmark from a common inception and returns everything the app shows.
-    Cutting the data at eval_end does not change earlier results (look-ahead test, notebook 9.1)."""
+def headline_inception(rets):
+    """Exactly notebook cell c014: INCEPTION = first eligible month-end with date >= EVAL_START."""
+    month_ends = rebalance_flags(rets.index, 'M')
+    eligible = (np.arange(len(rets)) >= WARMUP_DAYS) & month_ends.values
+    return rets.index[eligible & (rets.index >= pd.Timestamp(EVAL_START))][0]
+
+
+HEADLINE_START = (pd.Timestamp(EVAL_START) + pd.Timedelta(days=1)).strftime('%Y-%m-%d')   # '2016-11-01'
+
+
+def bench_weight_frame(rets, bench_weights):
+    W_bench = pd.DataFrame(0.0, index=rets.index, columns=rets.columns)
+    for sleeve, w in bench_weights.items():
+        W_bench[sleeve] = w
+    return W_bench
+
+
+# --- Sections 3-5 for one window (notebook cells c014, c016, c018) -------------------
+def evaluate(rets, rf_ann, rf_daily, strategy_kw=None, bench_weights=None, eval_start=None, eval_end=None,
+             mgmt_fee=0.0, inception=None):
+    """Runs strategy, 30/70 benchmark and cash from a common inception: Table 2 of the notebook.
+    mgmt_fee (p.a.) is deducted daily from the strategy as in notebook cell c038 (r_s - fee / 252);
+    0 = backtest as reported. Cutting the data at eval_end does not change earlier results."""
     strategy_kw = strategy_kw or {}
     bench_weights = bench_weights or BENCH_WEIGHTS
     if eval_end is not None:
         rets = rets.loc[:pd.Timestamp(eval_end)]
-    inception = inception_date(rets, eval_start)
+    if inception is None:
+        inception = inception_date(rets, eval_start)
 
     strat = run_strategy(rets, rf_ann, start=inception, **strategy_kw)
-    r_s = strat['ret'].dropna()
-
-    W_bench = pd.DataFrame(0.0, index=rets.index, columns=rets.columns)
-    for sleeve, w in bench_weights.items():
-        W_bench[sleeve] = w
-    bench = backtest(rets, W_bench, rf_ann, rebalance_flags(rets.index, BENCH_FREQ), start=inception)
+    r_s = strat['ret'].dropna() - mgmt_fee / 252
+    bench = backtest(rets, bench_weight_frame(rets, bench_weights), rf_ann,
+                     rebalance_flags(rets.index, BENCH_FREQ), start=inception)
     r_b = bench['ret'].dropna()
     rf_s = rf_daily.loc[r_s.index]
+    r_c = rf_s.copy()                             # cash benchmark = the risk-free accrual itself
     r_eq = rets['equity'].loc[r_s.index]
 
     stats_s = perf_stats(r_s, rf_s, r_b)
     stats_b = perf_stats(r_b, rf_s)
-    table = pd.DataFrame({'Strategy': stats_s, 'Benchmark': stats_b}).reindex(stats_s.index)
-    table.loc['Beta vs MSCI World (EUR)'] = [
-        (r_s - rf_s).cov(r_eq - rf_s) / (r_eq - rf_s).var(),
-        (r_b - rf_s).cov(r_eq - rf_s) / (r_eq - rf_s).var()]
-    table.loc['Average risk-free rate'] = [rf_s.mean() * 252] * 2
-
+    stats_c = perf_stats(r_c, rf_s)
+    table = pd.DataFrame({'Strategy': stats_s, 'Benchmark': stats_b, 'Cash': stats_c}).reindex(stats_s.index)
+    table.loc['Beta vs MSCI World (EUR)'] = [(r_s - rf_s).cov(r_eq - rf_s) / (r_eq - rf_s).var(),
+                                             (r_b - rf_s).cov(r_eq - rf_s) / (r_eq - rf_s).var(), np.nan]
+    table.loc['Return above cash (CAGR difference)'] = [stats_s['CAGR'] - stats_c['CAGR'],
+                                                        stats_b['CAGR'] - stats_c['CAGR'], np.nan]
     years = len(r_s) / 252
     impl = {'Annual turnover (x NAV)': strat['turnover'].iloc[1:].sum() / years,
             'Transaction cost drag (p.a.)': strat['cost'].iloc[1:].sum() / years,
             'Average gross exposure': strat['gross'].mean(),
             'Average cash weight': strat['cash_w'].mean()}
     return {'inception': inception, 'strat': strat, 'bench': bench, 'r_s': r_s, 'r_b': r_b,
-            'rf_s': rf_s, 'table': table, 'impl': impl}
+            'r_c': r_c, 'rf_s': rf_s, 'table': table, 'impl': impl}
 
 
-# --- Table 4: performance by market regime (notebook cell c028) ----------------------
+# --- Table 2b: standard periods (notebook cell c021) ---------------------------------
+def period_table(rets, rf_ann, rf_daily, strategy_kw=None, bench_weights=None, eval_end=None, mgmt_fee=0.0):
+    """Last 3, 5 and 10 years and the full period since Feb 2014, all ending at eval_end."""
+    if eval_end is not None:
+        rets = rets.loc[:pd.Timestamp(eval_end)]
+    month_ends = rebalance_flags(rets.index, 'M')
+    period_end = rets.index[-1]
+
+    def last_month_end_before(years):
+        target = (period_end + pd.offsets.MonthEnd(0)) - pd.DateOffset(years=years)
+        cands = rets.index[month_ends.values & (rets.index <= target)]
+        return cands[-1] if len(cands) else None             # not enough history for this period
+
+    full = inception_date(rets)
+    periods = {'3 years': last_month_end_before(3), '5 years': last_month_end_before(5),
+               '10 years': last_month_end_before(10), 'Full period': full}
+    rows = {}
+    for pname, inc in periods.items():
+        if inc is None or inc < full:
+            continue
+        ev = evaluate(rets, rf_ann, rf_daily, strategy_kw, bench_weights, inception=inc, mgmt_fee=mgmt_fee)
+        for lab, r in [('Strategy', ev['r_s']), ('Benchmark', ev['r_b']), ('Cash', ev['r_c'])]:
+            st_ = perf_stats(r, ev['r_c'])
+            rows[(f"{pname}: {ev['r_s'].index[0]:%b %Y} – {ev['r_s'].index[-1]:%b %Y}", lab)] = {
+                'CAGR': st_['CAGR'], 'Volatility': st_['Volatility'], 'Sharpe': st_['Sharpe ratio'],
+                'Max drawdown': st_['Maximum drawdown']}
+    return pd.DataFrame(rows).T
+
+
+# --- Table 2c / Figure 7: holding periods (notebook cell c023) -----------------------
+def rolling_ann_return(r, h):
+    w = (1 + r).cumprod()
+    return (w / w.shift(h)) ** (252 / h) - 1
+
+
+def holding_table(series, holding_years=HOLDING_YEARS):
+    """series: dict label -> daily returns over the same days, must contain 'Cash'.
+    Returns (rolling annualized returns, summary table) as in notebook Table 2c."""
+    H = int(holding_years * 252)
+    roll = pd.DataFrame({k: rolling_ann_return(v, H) for k, v in series.items()}).dropna()
+    table = pd.DataFrame({'Worst': roll.min(), 'Median': roll.median(), 'Best': roll.max(),
+                          'Share of periods with a gain': (roll > 0).mean()})
+    for k in series:
+        if k != 'Cash':
+            table.loc[k, 'Share of periods beating cash'] = (roll[k] > roll['Cash']).mean()
+    return roll, table
+
+
+# --- Indicative risk class (notebook cell c025) ---------------------------------------
+def indicative_risk_class(vol):
+    bands = [0.005, 0.05, 0.12, 0.20, 0.30, 0.80]
+    return 1 + sum(vol > b for b in bands)
+
+
+# --- Table 4: performance by market regime (notebook cell c034) ----------------------
 REGIMES = {'QE and low rates (2014-2015)': ('1900-01-01', '2015-12-31'),
            'Negative rates (2016-2021)': ('2016-01-01', '2021-12-31'),
            'Inflation shock (2022)': ('2022-01-01', '2022-12-31'),
@@ -301,9 +381,10 @@ def regime_stats(series, rf_s, min_days=20):
             if len(rr) < min_days:
                 continue
             rf_ = rf_s.loc[rr.index]
+            exr = rr - rf_
             rows[(name, lab)] = {'CAGR': (1 + rr).prod() ** (252 / len(rr)) - 1,
                                  'Volatility': rr.std() * np.sqrt(252),
-                                 'Sharpe': (rr - rf_).mean() / (rr - rf_).std() * np.sqrt(252),
+                                 'Sharpe': exr.mean() / exr.std() * np.sqrt(252) if exr.std() > 0 else np.nan,
                                  'Days': len(rr)}
     return pd.DataFrame(rows).T
 
@@ -313,43 +394,11 @@ def lookahead_test(rets, rf_ann, inception, strategy_kw=None):
     """Alter every return after a cut-off date; the NAV up to that date must be unchanged."""
     strategy_kw = strategy_kw or {}
     nav = run_strategy(rets, rf_ann, start=inception, **strategy_kw)['nav']
-    idx = nav.index
-    cut = idx[len(idx) // 2]
+    cut = nav.index[len(nav) // 2]
     rets_mod = rets.copy()
     rets_mod.loc[rets_mod.index > cut] = rets_mod.loc[rets_mod.index > cut] * -3 + 0.01
     nav_mod = run_strategy(rets_mod, rf_ann, start=inception, **strategy_kw)['nav']
     return bool(np.allclose(nav_mod.loc[:cut], nav.loc[:cut])), cut
-
-
-# --- New in the app: endowment with annual payouts (foundation view) ------------------
-def payout_path(r, payout_rate, rule='real', inflation=0.02, start_value=10.0):
-    """Endowment that pays out monthly at each month-end.
-    r            daily portfolio returns (net), first day = first day after inception
-    payout_rate  annual payout as a share of the initial endowment ('real') or of current value ('pct')
-    rule         'real': fixed amount, indexed to inflation  |  'pct': payout_rate x current value
-    inflation    constant annual inflation used for indexing and for real values
-    Returns DataFrame with nominal value, real value and cumulative payouts (in the units of start_value)."""
-    dates = r.index
-    month_end = rebalance_flags(dates, 'M').values
-    t0 = dates[0] - pd.Timedelta(days=1)
-    yrs = ((dates - t0).days / 365.25).values
-    defl = (1 + inflation) ** yrs
-    R = r.values
-    v = start_value
-    value = np.empty(len(R)); paid = np.zeros(len(R))
-    for i in range(len(R)):
-        v = v * (1 + R[i])
-        if month_end[i] and v > 0:
-            p = (start_value * payout_rate / 12 * defl[i]) if rule == 'real' else v * payout_rate / 12
-            p = min(p, v)
-            v -= p
-            paid[i] = p
-        value[i] = v
-    out = pd.DataFrame({'value': value, 'paid': paid, 'real_value': value / defl,
-                        'real_paid': paid / defl}, index=dates)
-    out['cum_paid'] = out['paid'].cumsum()
-    out['cum_real_paid'] = out['real_paid'].cumsum()
-    return out
 
 
 def fmt_value(row, x):

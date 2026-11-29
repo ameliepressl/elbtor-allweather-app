@@ -1,53 +1,52 @@
-# Hanseatic All-Weather Strategy – interactive backtest
+# Elbtor All-Weather Reserve – interactive backtest
 
 Optional application for the **2270 Financial Modeling** group assignment (Nova SBE).
 Elbtor Asset Management is a fictional asset manager; this is not investment advice.
 
-**Live app:** `https://<your-app>.streamlit.app` · **Notebook:** `2270_FM_Elbtor_AllWeather_v5.ipynb`
+**Live app:** https://elbtor-allweather.streamlit.app · **Notebook:** `2270_FM_Elbtor_AllWeather_v7.ipynb`
 
 ## What the app does
 
-The strategy is an unlevered inverse-volatility (risk-parity) portfolio of
+The All-Weather Reserve is an unlevered inverse-volatility (risk-parity) portfolio of
 iShares Core MSCI World (EUNL), iShares eb.rexx Government Germany 2.5–5.5yr (EXHC) and
-Xetra-Gold (4GLD), rebalanced monthly and compared with a 30/70 euro benchmark.
+Xetra-Gold (4GLD), rebalanced monthly. It is meant for strategic reserves (Mittelstand companies,
+entrepreneurial families, foundations) and is compared with **cash at the ECB deposit rate** and a
+**30/70 portfolio**, as in the notebook and the prospectus.
 
-In the sidebar you can change the main assumptions and immediately see the effect on the
-cumulative performance against the benchmark (both start at 1), the performance table
-(annualized return, volatility, Sharpe ratio, alpha, beta, information ratio, max drawdown),
-weights and risk shares, drawdowns, calendar-year returns, costs and attribution:
+In the sidebar you can change the main assumptions and immediately see the effect on every chart and table:
 
 | Assumption | Base case |
 |---|---|
 | Volatility window | 60 trading days |
 | Rebalancing | monthly |
-| Execution | same close (lag 1) |
+| Trade execution | same-day close (lag 1) |
 | Gold in the portfolio | yes |
 | Bund sleeve | 2.5–5.5y |
 | Transaction costs | 5 bp |
+| Management fee | 0 (prospectus illustrates 0.30%) |
 | Volatility target / leverage | off |
-| Benchmark equity share | 30% |
-| Evaluation period | Feb 2014 – Oct 2026 |
+| 30/70 equity share | 30% |
+| Evaluation period | Nov 2016 – Oct 2026 (headline); data allow Feb 2014 |
 
-Every chart is also compared with the prospectus base case, and *Reset* restores it.
+Tabs:
 
-Three tabs go beyond the parameter sliders:
+- **Performance table** – notebook Table 2 for strategy, 30/70 and cash, with interpretation and risk class.
+- **3-year holding periods** – notebook Figure 7 / Table 2c: how often a holding period of 1–5 years
+  made money and beat cash, since February 2014.
+- **Periods & regimes** – notebook Table 2b (3, 5, 10 years, full period) and Table 4 (market regimes).
+- **Allocation, Risk, Calendar years, Costs & attribution** – notebook Sections 6 and 7.
+- **✓ Notebook check** – recomputes the base case with the notebook's settings and compares all figures of
+  prospectus Table 2 and Table 2c (✓ / ≈ / ✗); runs the notebook's look-ahead test.
 
-- **Foundation payout** – choose an endowment, an annual payout (fixed and inflation-indexed, or a % of
-  current value) and an inflation rate, and see whether the strategy and the benchmark would have
-  preserved the real value of the capital, and how deep the setbacks were.
-- **Market regimes** – CAGR, volatility and Sharpe ratio in the four regimes of prospectus Table 4
-  (QE, negative rates, 2022, normalisation) for the current settings.
-- **✓ Notebook check** – recomputes the base case over the full sample and compares all figures
-  with prospectus Table 2 (✓ / ≈ / ✗), and runs the notebook's look-ahead test.
+Every result is also compared with the prospectus base case, and *Reset* restores it.
 
 ## Consistency with the notebook
 
-`engine.py` contains `target_weights`, `rebalance_flags`, `backtest`, `run_strategy` and
-`perf_stats` copied unchanged from the notebook, together with the same data cleaning and
-total-return construction. With the default settings the app reproduces Table 2 of the
-prospectus (CAGR 2.63%, volatility 3.35%, Sharpe 0.60, max drawdown 8.9%). The *Notebook check*
-tab verifies this live; the reference values sit in the `PROSPECTUS` dictionary at the top of `app.py`
-and must be updated if the prospectus changes.
+`engine.py` contains `target_weights`, `rebalance_flags`, `backtest`, `run_strategy` and `perf_stats`
+copied unchanged from notebook v7, together with its data cleaning, total-return construction, inception
+rule (`EVAL_START = 2016-10-31`), holding-period, period, regime and risk-class calculations.
+The reference values for the *Notebook check* sit in `PROSPECTUS_T2` and `PROSPECTUS_T2C` at the top of
+`app.py` and must be updated if the prospectus changes.
 
 ## Data
 
@@ -64,8 +63,8 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Optional fallback snapshot (recommended before the grading period, because Yahoo sometimes
-rate-limits shared cloud servers):
+Optional fallback snapshot (recommended before grading, because Yahoo sometimes rate-limits shared
+cloud servers):
 
 ```bash
 python make_snapshot.py      # writes data/close.csv, data/divs.csv, data/rf.csv
@@ -74,16 +73,15 @@ git add data && git commit -m "Add data snapshot" && git push
 
 ## Deploy on Streamlit Community Cloud
 
-1. Push this folder to a **public** GitHub repository, so graders can open it.
-2. Go to share.streamlit.io, sign in with GitHub, click **Create app**.
-3. Choose the repository, branch `main`, main file `app.py`, then **Deploy**.
-4. Put the app URL and the repository URL in the prospectus, the notebook and `GITHUB_URL` at the top of `app.py`.
+1. The repository must be **public**, so graders can open it.
+2. share.streamlit.io → **Create app** → repository `ameliepressl/elbtor-allweather-app`, branch `main`,
+   main file `app.py` → **Deploy**. Pushes to `main` redeploy the app automatically.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `app.py` | Streamlit interface |
+| `app.py` | Streamlit interface and prospectus reference values |
 | `engine.py` | Data, strategy and performance calculations (from the notebook) |
 | `make_snapshot.py` | Optional data snapshot for the API fallback |
 | `requirements.txt` | Python dependencies |
@@ -92,4 +90,4 @@ git add data && git commit -m "Add data snapshot" && git push
 ## AI disclosure
 
 The app code was written with AI coding assistance (Claude, Anthropic). The group checked that the
-base case reproduces the notebook's numbers and reviewed the code.
+base case reproduces the notebook's numbers (Notebook check tab) and reviewed the code.
