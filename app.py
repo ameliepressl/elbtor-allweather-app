@@ -48,6 +48,8 @@ PROSPECTUS = {
 
 C_STRAT, C_BENCH = '#0B2545', '#8DA9C4'
 C_BASE = '#7A7A7A'
+C_CASH = '#5E8C61'
+CASH_NAME = 'Cash (ECB deposit rate)'
 C_ASSET = {'equity': '#C0392B', 'bonds': '#5D7A99', 'gold': '#C9A227', 'bond_short': '#8FA7BF'}
 SNAPSHOT_DIR = Path(__file__).parent / 'data'
 
@@ -256,6 +258,7 @@ def cum_series(r, start):
 
 inc = res['inception']
 cum_s, cum_b = cum_series(r_s, inc), cum_series(r_b, inc)
+cum_c = cum_series(res['rf_s'], inc)          # cash earning the ECB deposit rate, ACT/360 (as in the notebook)
 cum_base = cum_series(base['r_s'], base['inception'])
 
 fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.75, 0.25], vertical_spacing=0.04)
@@ -267,6 +270,8 @@ fig.add_trace(go.Scatter(x=cum_s.index, y=cum_s, name='Strategy (net of costs)',
                          line=dict(color=C_STRAT, width=2), hovertemplate='%{y:.3f}'), 1, 1)
 fig.add_trace(go.Scatter(x=cum_b.index, y=cum_b, name=bench_name,
                          line=dict(color=C_BENCH, width=2), hovertemplate='%{y:.3f}'), 1, 1)
+fig.add_trace(go.Scatter(x=cum_c.index, y=cum_c, name=CASH_NAME,
+                         line=dict(color=C_CASH, width=2, dash='dash'), hovertemplate='%{y:.3f}'), 1, 1)
 rel = (cum_s / cum_b - 1) * 100
 fig.add_trace(go.Scatter(x=rel.index, y=rel, name='Strategy relative to benchmark (%)', fill='tozeroy',
                          line=dict(color=C_STRAT, width=1), fillcolor='rgba(11,37,69,0.35)',
@@ -280,8 +285,12 @@ fig.update_layout(height=560, hovermode='x unified', margin=dict(l=10, r=10, t=9
                                   f'(both start at 1)', font_size=15,
                              y=0.98, yanchor='top'))
 st.plotly_chart(fig, width='stretch')
-st.caption(f"€1 grew to **€{cum_s.iloc[-1]:.2f}** with the strategy and **€{cum_b.iloc[-1]:.2f}** "
-           f"with the benchmark ({r_s.index[0]:%b %Y} – {r_s.index[-1]:%b %Y}, {len(r_s)} trading days).")
+st.caption(f"€1 grew to **€{cum_s.iloc[-1]:.2f}** with the strategy, **€{cum_b.iloc[-1]:.2f}** with the "
+           f"benchmark and **€{cum_c.iloc[-1]:.2f}** in cash at the ECB deposit rate "
+           f"({r_s.index[0]:%b %Y} – {r_s.index[-1]:%b %Y}, {len(r_s)} trading days). "
+           f"Deepest fall from a peak: strategy {T.loc['Maximum drawdown', 'Strategy']:.1%}, cash "
+           f"{-E.drawdown(res['rf_s']).min():.1%} (cash only lost through negative interest rates). "
+           f"The lower panel compares with the 30/70 benchmark, which remains the reference for alpha and beta.")
 
 # ---------------------------------------------------------------- tabs ------------
 (tab_perf, tab_pay, tab_reg, tab_alloc, tab_risk, tab_years, tab_impl, tab_check,
@@ -292,6 +301,11 @@ with tab_perf:
     show = pd.DataFrame({'Your strategy': T['Strategy'], bench_name: T['Benchmark']})
     if not is_base:
         show['Base case (prospectus)'] = Tb['Strategy']
+    rc = res['rf_s']                              # cash: return measures only, no risk-adjusted measures
+    show[CASH_NAME] = pd.Series({'Annualized average return': rc.mean() * 252,
+                                 'CAGR': (1 + rc).prod() ** (252 / len(rc)) - 1,
+                                 'Volatility': rc.std() * np.sqrt(252),
+                                 'Maximum drawdown': E.drawdown(rc).min() * -1})
     fmt = pd.DataFrame({c: [E.fmt_value(i, v) for i, v in show[c].items()] for c in show.columns},
                        index=show.index)
     c1, c2 = st.columns([1.2, 1])
@@ -311,7 +325,9 @@ with tab_perf:
            'Not statistically significant (|t| < 1.96): no evidence of skill.') + "\n"
         f"- **Information ratio {T.loc['Information ratio', 'Strategy']:.2f}.** Alpha per unit of "
         f"strategy-specific (residual) risk.")
-    c2.caption('Daily total returns, 252 days p.a. Average return = mean × 252; volatility = st. dev. × √252; '
+    c2.caption('Cash earns the ECB deposit rate (accrued ACT/360), the same series used as the risk-free rate; '
+               'risk-adjusted measures are not defined for it. '
+               'Daily total returns, 252 days p.a. Average return = mean × 252; volatility = st. dev. × √252; '
                'Sharpe on excess returns over the ECB deposit rate; alpha and beta from regressing daily excess '
                'returns on the benchmark\'s; alpha annualized, beta not. Strategy net of costs, benchmark gross.')
     st.download_button('Download daily returns (CSV)',
