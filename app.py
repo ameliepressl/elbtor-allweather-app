@@ -152,8 +152,11 @@ with st.sidebar:
     st.select_slider('Rebalancing frequency', options=['D', 'W', 'M'], key='freq',
                      format_func={'D': 'Daily', 'W': 'Weekly', 'M': 'Monthly'}.get,
                      help='Holdings drift between rebalancing dates. Base case: monthly.')
-    st.radio('Execution', [1, 2], key='lag', horizontal=True,
-             format_func={1: 'Same close (lag 1)', 2: 'Next day (lag 2)'}.get)
+    st.radio('Trade execution', [1, 2], key='lag',
+             format_func={1: 'Same-day close (lag 1)', 2: 'Next-day close (lag 2)'}.get,
+             help='Weights are computed from data up to a day\'s closing price. Same-day close: the trade is '
+                  'executed in that day\'s Xetra closing auction (base case, as in the notebook). Next-day close: '
+                  'the trade is executed one trading day later, again at the closing price.')
 
     st.markdown('**Holdings**')
     st.checkbox('Include Xetra-Gold', key='gold',
@@ -236,8 +239,9 @@ for col, (row, label, higher_better) in zip(k, tiles):
         delta = f"t = {T.loc['Alpha t-stat', 'Strategy']:.2f}"
         col.metric(label, val, delta, delta_color='off')
     else:
-        diff = v - b
-        delta = (f'{diff * 100:+.2f} pp vs benchmark' if pct else f'{diff:+.2f} vs benchmark')
+        # difference of the DISPLAYED (rounded) values, so the tile never contradicts what it shows
+        diff = round(v * 100, 2) - round(b * 100, 2) if pct else round(v, 2) - round(b, 2)
+        delta = (f'{diff:+.2f} pp vs benchmark' if pct else f'{diff:+.2f} vs benchmark')
         col.metric(label, val, delta, delta_color='normal' if higher_better else 'inverse')
     if not is_base:
         bv = Tb.loc[row, 'Strategy']
@@ -272,7 +276,8 @@ fig.update_yaxes(title_text='Value of €1', row=1, col=1)
 fig.update_yaxes(title_text='Relative (%)', row=2, col=1)
 fig.update_layout(height=560, hovermode='x unified', margin=dict(l=10, r=10, t=95, b=10),
                   legend=dict(orientation='h', y=1.02, yanchor='bottom', x=0), template='plotly_white',
-                  title=dict(text=f'Cumulative performance, both start at 1 on {inc:%d %b %Y}', font_size=15,
+                  title=dict(text=f'Cumulative performance: €1 invested at the close of {inc:%d %b %Y} '
+                                  f'(both start at 1)', font_size=15,
                              y=0.98, yanchor='top'))
 st.plotly_chart(fig, width='stretch')
 st.caption(f"€1 grew to **€{cum_s.iloc[-1]:.2f}** with the strategy and **€{cum_b.iloc[-1]:.2f}** "
@@ -546,7 +551,9 @@ unless a volatility target is switched on: the inverse-vol portfolio is then sca
 maximum gross exposure, and borrowing costs the ECB rate plus the funding spread.
 
 **No look-ahead.** Weights use data up to the trading day's close and earn returns from the next day
-(lag 1). With "Next day (lag 2)" trades are executed one day after the signal.
+(lag 1, trade in the same day's closing auction). With "Next-day close (lag 2)" trades are executed one trading
+day after the signal, again at the close. Value 1 is set at the close of the inception day (e.g. 31 Jan 2014);
+the first return is that of the next trading day (e.g. 3 Feb 2014).
 
 **Benchmark.** Equity share in iShares Core MSCI World (EUNL), the rest in iShares Core € Govt Bond (EUNH),
 rebalanced monthly, before costs.
