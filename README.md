@@ -88,7 +88,6 @@ git add data && git commit -m "Add data snapshot" && git push
 | `requirements.txt` | Python dependencies |
 | `.streamlit/config.toml` | Colours of the app |
 
-## AI disclosure
+## Use of generative AI
 
-The app code was written with AI coding assistance (Claude, Anthropic). The group checked that the
-base case reproduces the notebook's numbers (Notebook check tab) and reviewed the code.
+We used ChatGPT and Claude as supporting tools in this project. They helped us develop parts of our code and refine the design of the prospectus. The group itself decided on the investment strategy and its parameters. We checked the AI-supported code by running the notebook end to end in Google Colab and testing its results. We take full responsibility for the code, the strategy and the conclusions, and can explain and justify each of them.
