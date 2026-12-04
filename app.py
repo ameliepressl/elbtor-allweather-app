@@ -3,7 +3,7 @@ Elbtor All-Weather Reserve - interactive backtest (Streamlit)
 2270 Financial Modeling - Nova SBE - optional application
 
 Run locally:  pip install -r requirements.txt  &&  streamlit run app.py
-All calculations live in engine.py, which is copied from the group notebook (v7).
+All calculations live in engine.py, which is copied from the group notebook (vFINAL).
 """
 from pathlib import Path
 
@@ -17,47 +17,63 @@ import engine as E
 
 # ----------------------------------------------------------------------------------
 GITHUB_URL = 'https://github.com/ameliepressl/elbtor-allweather-app'
-NOTEBOOK_NAME = '2270_FM_Elbtor_AllWeather_v7.ipynb'
+NOTEBOOK_NAME = '2270_FM_Elbtor_AllWeather_vFINAL.ipynb'
 
-# Prospectus figures as printed: (value, decimals shown, kind). The "Notebook check" tab recomputes
+# Figures printed in the final prospectus: (value, decimals shown, kind). The "Notebook check" tab recomputes
 # them with the notebook's settings and compares. If the group changes the prospectus, update here.
-# Table 2 - headline window Nov 2016 - Oct 2026 (Section 4 of the prospectus)
-PROSPECTUS_T2 = {
-    ('Strategy', 'Annualized average return'): (2.62, 2, 'pct'),
-    ('Strategy', 'CAGR'): (2.59, 2, 'pct'),
-    ('Strategy', 'Return above cash (CAGR difference)'): (1.70, 2, 'pct'),
-    ('Strategy', 'Volatility'): (3.61, 2, 'pct'),
-    ('Strategy', 'Sharpe ratio'): (0.48, 2, 'num'),
-    ('Strategy', 'Maximum drawdown'): (8.93, 2, 'pct'),
-    ('Strategy', 'Alpha (p.a.)'): (0.64, 2, 'pct'),
-    ('Strategy', 'Alpha t-stat'): (0.79, 2, 'num'),
-    ('Strategy', 'Beta'): (0.42, 2, 'num'),
-    ('Strategy', 'Information ratio'): (0.25, 2, 'num'),
-    ('Strategy', 'IR (active return / tracking error)'): (-0.21, 2, 'num'),
-    ('Strategy', 'Tracking error'): (4.40, 2, 'pct'),
-    ('Strategy', 'Beta vs MSCI World (EUR)'): (0.11, 2, 'num'),
-    ('Benchmark', 'Annualized average return'): (3.53, 2, 'pct'),
-    ('Benchmark', 'CAGR'): (3.40, 2, 'pct'),
-    ('Benchmark', 'Return above cash (CAGR difference)'): (2.50, 2, 'pct'),
-    ('Benchmark', 'Volatility'): (6.14, 2, 'pct'),
-    ('Benchmark', 'Sharpe ratio'): (0.43, 2, 'num'),
-    ('Benchmark', 'Maximum drawdown'): (17.57, 2, 'pct'),
-    ('Benchmark', 'Beta vs MSCI World (EUR)'): (0.31, 2, 'num'),
-    ('Cash', 'Annualized average return'): (0.89, 2, 'pct'),
-    ('Cash', 'CAGR'): (0.90, 2, 'pct'),
-    ('Cash', 'Volatility'): (0.13, 2, 'pct'),
-    ('Cash', 'Maximum drawdown'): (2.58, 2, 'pct'),
-}
-# Table 2c - 3-year holding periods since Feb 2014 (Section 5 of the prospectus)
-PROSPECTUS_T2C = {
-    ('Strategy', 'Worst'): (-1.90, 2, 'pct'), ('Strategy', 'Median'): (1.52, 2, 'pct'),
-    ('Strategy', 'Best'): (9.44, 2, 'pct'), ('Strategy', 'Share of periods with a gain'): (85, 0, 'pct'),
-    ('Strategy', 'Share of periods beating cash'): (83, 0, 'pct'),
-    ('Benchmark', 'Worst'): (-2.94, 2, 'pct'), ('Benchmark', 'Median'): (4.23, 2, 'pct'),
-    ('Benchmark', 'Best'): (8.67, 2, 'pct'), ('Benchmark', 'Share of periods with a gain'): (78, 0, 'pct'),
-    ('Benchmark', 'Share of periods beating cash'): (73, 0, 'pct'),
-    ('Cash', 'Worst'): (-0.50, 2, 'pct'), ('Cash', 'Median'): (-0.34, 2, 'pct'),
-    ('Cash', 'Best'): (3.19, 2, 'pct'), ('Cash', 'Share of periods with a gain'): (36, 0, 'pct'),
+PROSPECTUS = {
+    'Section 4 – ten-year track record (Nov 2016 – Oct 2026)': {
+        ('Strategy', 'Annualized average return'): (2.61, 2, 'pct'),    # attribution total, p. 7
+        ('Strategy', 'CAGR'): (2.57, 2, 'pct'),                         # p. 7
+        ('Strategy', 'Return above cash (CAGR difference)'): (1.7, 1, 'pct'),
+        ('Strategy', 'Volatility'): (3.6, 1, 'pct'),
+        ('Strategy', 'Sharpe ratio'): (0.47, 2, 'num'),
+        ('Strategy', 'Maximum drawdown'): (9.0, 1, 'pct'),
+        ('Strategy', 'Alpha (p.a.)'): (0.62, 2, 'pct'),
+        ('Strategy', 'Alpha t-stat'): (0.77, 2, 'num'),
+        ('Strategy', 'Beta'): (0.4, 1, 'num'),
+        ('Strategy', 'Information ratio'): (0.24, 2, 'num'),           # "appraisal ratio"
+        ('Strategy', 'Alternative IR (active return / tracking error)'): (-0.21, 2, 'num'),
+        ('Strategy', 'Tracking error'): (4.4, 1, 'pct'),
+        ('Strategy', 'Beta vs MSCI World (EUR)'): (0.11, 2, 'num'),
+        ('Benchmark', 'CAGR'): (3.4, 1, 'pct'),
+        ('Benchmark', 'Return above cash (CAGR difference)'): (2.5, 1, 'pct'),
+        ('Benchmark', 'Volatility'): (6.1, 1, 'pct'),
+        ('Benchmark', 'Sharpe ratio'): (0.43, 2, 'num'),
+        ('Benchmark', 'Maximum drawdown'): (17.6, 1, 'pct'),
+        ('Cash', 'CAGR'): (0.9, 1, 'pct'),
+        ('Cash', 'Volatility'): (0.1, 1, 'pct'),
+    },
+    'Section 5 – 3-year holding periods in the ten-year window': {
+        ('Strategy', 'Number of periods'): (1783, 0, 'num'),
+        ('Strategy', 'Share of periods with a gain'): (79, 0, 'pct'),
+        ('Strategy', 'Share of periods beating cash'): (77, 0, 'pct'),
+        ('Strategy', 'Share of periods ahead of the 30/70'): (50, 0, 'pct'),
+        ('Strategy', 'Worst'): (-2.0, 1, 'pct'),
+        ('Benchmark', 'Share of periods with a gain'): (69, 0, 'pct'),
+        ('Benchmark', 'Share of periods beating cash'): (63, 0, 'pct'),
+    },
+    'Sections 1 and 5 – full period since Feb 2014': {
+        ('Strategy', 'Sharpe ratio'): (0.59, 2, 'num'),
+        ('Benchmark', 'Sharpe ratio'): (0.62, 2, 'num'),
+    },
+    'Sections 3, 6 and 7 – allocation, tail risk, costs (ten-year window)': {
+        ('Equities', 'Average capital share'): (12.8, 1, 'pct'),
+        ('Bunds', 'Average capital share'): (74.4, 1, 'pct'),
+        ('Gold', 'Average capital share'): (12.9, 1, 'pct'),
+        ('Equities', 'Average risk share'): (25.5, 1, 'pct'),
+        ('Bunds', 'Average risk share'): (36.7, 1, 'pct'),
+        ('Gold', 'Average risk share'): (37.7, 1, 'pct'),
+        ('Strategy', '99% daily VaR'): (-0.64, 2, 'pct'),
+        ('Benchmark', '99% daily VaR'): (-1.02, 2, 'pct'),
+        ('Strategy', '99% daily expected shortfall'): (-0.81, 2, 'pct'),
+        ('Benchmark', '99% daily expected shortfall'): (-1.52, 2, 'pct'),
+        ('Strategy', 'Annual turnover (x NAV)'): (0.73, 2, 'num'),
+        ('Strategy', 'Trading costs incl. first purchase (p.a.)'): (0.04, 2, 'pct'),
+        ('Equities', 'Return attribution (p.a.)'): (1.52, 2, 'pct'),
+        ('Gold', 'Return attribution (p.a.)'): (1.54, 2, 'pct'),
+        ('Bunds', 'Return attribution (p.a.)'): (-0.41, 2, 'pct'),
+    },
 }
 # ----------------------------------------------------------------------------------
 
@@ -109,6 +125,8 @@ def _kw(items):
     kw = dict(items)
     if 'assets' in kw:
         kw['assets'] = list(kw['assets'])
+    if 'hold_fee' in kw:
+        kw['hold_fee'] = dict(kw['hold_fee'])
     return kw
 
 
@@ -135,31 +153,61 @@ def run_periods(kw_items, bench_eq, eval_end, fee):
     return E.period_table(rets, rf_ann, rf_daily, _kw(kw_items), _bench(bench_eq), eval_end, fee)
 
 
-def _compare(table, reference):
+def _compare(values, reference):
     rows = []
     for (col, row), (ref, dec, kind) in reference.items():
-        val = table.loc[row, col] * (100 if kind == 'pct' else 1)
+        val = values[(col, row)] * (100 if kind == 'pct' else 1)
         tol = 0.5 * 10 ** (-dec) + 1e-9                  # half a unit of the last printed digit
         diff = val - ref
         status = '✓' if abs(diff) <= tol else ('≈' if abs(diff) <= 4 * tol else '✗')
         unit = '%' if kind == 'pct' else ''
-        rows.append({'Portfolio': col, 'Measure': row, 'Prospectus': f'{ref:.{dec}f}{unit}',
-                     'App (recomputed)': f'{val:.{dec + 2}f}{unit}', 'Match': status})
+        rows.append({'Portfolio': col, 'Measure': row, 'Prospectus': f'{ref:,.{dec}f}{unit}',
+                     'App (recomputed)': f'{val:,.{dec + 2}f}{unit}', 'Match': status})
     return pd.DataFrame(rows)
 
 
 @st.cache_data(show_spinner='Checking the app against the notebook …')
 def notebook_check():
-    """Notebook settings, notebook windows: Table 2 (headline) and Table 2c (holding periods),
-    compared with the prospectus, plus the look-ahead test of notebook Section 9."""
+    """Notebook settings and windows; every figure in PROSPECTUS recomputed and compared, plus the
+    notebook's look-ahead tests (1a: information set of the weights, 1b: NAV)."""
     rets, rf_ann, rf_daily, _ = get_data()
-    head = E.evaluate(rets, rf_ann, rf_daily, inception=E.headline_inception(rets))   # notebook c014-c018
+    head = E.evaluate(rets, rf_ann, rf_daily, inception=E.headline_inception(rets))   # notebook Table 2
     full = E.evaluate(rets, rf_ann, rf_daily)                                          # FULL_INCEPTION
-    _, hold = E.holding_table({'Strategy': full['r_s'], 'Benchmark': full['r_b'], 'Cash': full['r_c']})
-    passed_la, cut = E.lookahead_test(rets, rf_ann, head['inception'])
-    t2 = _compare(head['table'], PROSPECTUS_T2)
-    t2c = _compare(hold.T, PROSPECTUS_T2C)            # holding table has portfolios as rows
-    return t2, t2c, passed_la, cut, head['r_s'].index[0], head['r_s'].index[-1], len(head['r_s'])
+    v = {}
+    for col in ['Strategy', 'Benchmark', 'Cash']:
+        for row, x in head['table'][col].items():
+            v[(col, row)] = x
+    roll, hold = E.holding_table({'Strategy': head['r_s'], 'Benchmark': head['r_b'], 'Cash': head['r_c']})
+    for col in hold.index:
+        for row, x in hold.loc[col].items():
+            v[(col, row)] = x
+    v[('Strategy', 'Number of periods')] = len(roll)
+    v[('Strategy', 'Share of periods ahead of the 30/70')] = (roll['Strategy'] > roll['Benchmark']).mean()
+    v[('Strategy', 'Sharpe ratio full')] = full['table'].loc['Sharpe ratio', 'Strategy']
+    st_ = head['strat']
+    reb = E.rebalance_flags(rets.index, E.REBAL_FREQ).reindex(st_.index).values
+    names = {'equity': 'Equities', 'bonds': 'Bunds', 'gold': 'Gold'}
+    years = len(head['r_s']) / 252
+    for a, nm in names.items():
+        v[(nm, 'Average capital share')] = st_['w_' + a].mean()
+        v[(nm, 'Average risk share')] = st_.loc[reb, 'rc_' + a].mean()
+        v[(nm, 'Return attribution (p.a.)')] = st_['contrib_' + a].sum() / years
+    for lab, r in [('Strategy', head['r_s']), ('Benchmark', head['r_b'])]:
+        var = r.quantile(0.01)
+        v[(lab, '99% daily VaR')] = var
+        v[(lab, '99% daily expected shortfall')] = r[r <= var].mean()
+    v[('Strategy', 'Annual turnover (x NAV)')] = head['impl']['Annual turnover (x NAV)']
+    v[('Strategy', 'Trading costs incl. first purchase (p.a.)')] = st_['cost'].sum() / years
+    tables = {}
+    for group, ref in PROSPECTUS.items():
+        vv = dict(v)
+        if group.startswith('Sections 1 and 5'):
+            vv = {('Strategy', 'Sharpe ratio'): full['table'].loc['Sharpe ratio', 'Strategy'],
+                  ('Benchmark', 'Sharpe ratio'): full['table'].loc['Sharpe ratio', 'Benchmark']}
+        tables[group] = _compare(vv, ref)
+    passed_1a, d = E.information_set_test(rets)
+    passed_1b, cut = E.lookahead_test(rets, rf_ann, head['inception'])
+    return tables, passed_1a and passed_1b, d, cut, head['r_s'].index[0], head['r_s'].index[-1], len(head['r_s'])
 
 
 try:
@@ -172,8 +220,14 @@ except Exception as err:
 full_first = (E.inception_date(rets) + pd.offsets.MonthBegin(1)).date()      # Feb 2014
 headline_first = pd.Timestamp(E.HEADLINE_START).date()                       # Nov 2016
 last_day = rets.index[-1].date()
-BASE = dict(window=E.VOL_WINDOW, freq=E.REBAL_FREQ, tc=E.TC_BPS, lag=E.EXEC_LAG, gold=True,
-            bond='bonds', fee=0.0, use_target=False, target=5.0, max_gross=150, spread=10, floor=False,
+EXEC_OPTIONS = {
+    'base': ('Closing auction, signal from previous close (base)', {'signal_lag': 1}),
+    'same': ('Same-close signal (idealised, not executable)', {'signal_lag': 0}),
+    'old': ('Signal two days before the trade', {'signal_lag': 2}),
+    'delay': ('Order one trading day after month-end', {'signal_lag': 1, 'trade_delay': 1}),
+}
+BASE = dict(window=E.VOL_WINDOW, freq=E.REBAL_FREQ, tc=E.TC_BPS, execution='base', gold=True,
+            bond='bonds', custody=False, fee=0.0, use_target=False, target=5.0, max_gross=150, spread=10, floor=False,
             bench_eq=30, period=(headline_first, last_day))
 for k, v in BASE.items():
     st.session_state.setdefault(k, v)
@@ -196,11 +250,10 @@ with st.sidebar:
     st.select_slider('Rebalancing frequency', options=['D', 'W', 'M'], key='freq',
                      format_func={'D': 'Daily', 'W': 'Weekly', 'M': 'Monthly'}.get,
                      help='Holdings drift between rebalancing dates. Base case: monthly.')
-    st.radio('Trade execution', [1, 2], key='lag',
-             format_func={1: 'Same-day close (lag 1)', 2: 'Next-day close (lag 2)'}.get,
-             help='Weights are computed from data up to a day\'s closing price. Same-day close: the trade is '
-                  'executed in that day\'s Xetra closing auction (base case). Next-day close: one trading '
-                  'day later, again at the closing price.')
+    st.radio('Trade execution', list(EXEC_OPTIONS), key='execution', format_func=lambda k: EXEC_OPTIONS[k][0],
+             help='Base case: on the last trading day of the month the order goes into the Xetra closing auction, '
+                  'with weights estimated from returns up to the previous close, so the order can be prepared in '
+                  'advance. The other options are the robustness variants of the notebook (Section 8).')
 
     st.markdown('**Holdings**')
     st.checkbox('Include Xetra-Gold', key='gold', help='Without gold the portfolio holds only equities and Bunds.')
@@ -209,7 +262,11 @@ with st.sidebar:
 
     st.markdown('**Costs**')
     st.slider('Transaction cost (bp per € traded)', 0, 100, key='tc',
-              help='Base case: 5 bp. Costs are deducted from cash at each rebalancing.')
+              help='Base case: 5 bp per euro traded, including the first purchase, for the strategy and the 30/70. '
+                   'Costs reduce the invested capital.')
+    st.checkbox('Pass on the Xetra-Gold custody fee (0.30% p.a.)', key='custody',
+                help='Charged separately by the custodian (0.025% per month), not through the price; not deducted '
+                     'in the base case. Deducted daily from the gold holding, as in the notebook (Section 8).')
     st.slider('Management fee (% p.a.)', 0.0, 1.0, key='fee', step=0.05,
               help=f'Not part of the reported backtest (base case 0). The prospectus illustrates '
                    f'{E.MGMT_FEE_ILLUSTRATIVE:.2%}. Deducted daily from the strategy, as in the notebook.')
@@ -241,7 +298,9 @@ with st.sidebar:
 
 S = st.session_state
 assets = ['equity', S.bond] + (['gold'] if S.gold else [])
-kw = {'assets': tuple(assets), 'window': S.window, 'freq': S.freq, 'tc_bps': S.tc, 'lag': S.lag}
+kw = {'assets': tuple(assets), 'window': S.window, 'freq': S.freq, 'tc_bps': S.tc, **EXEC_OPTIONS[S.execution][1]}
+if S.custody and S.gold:
+    kw['hold_fee'] = (('gold', E.GOLD_CUSTODY_PA),)
 if S.use_target:
     kw.update(target_vol=S.target / 100, max_gross=S.max_gross / 100, spread=S.spread / 1e4,
               floor_borrow=S.floor)
@@ -256,14 +315,14 @@ fee = S.fee / 100
 res = run(KW, S.bench_eq / 100, eval_start, eval_end, fee)
 base = run(BASE_KW, 0.30, eval_start, eval_end, 0.0)
 is_base = (kw == {'assets': tuple(E.STRATEGY_ASSETS), 'window': E.VOL_WINDOW, 'freq': E.REBAL_FREQ,
-                  'tc_bps': E.TC_BPS, 'lag': E.EXEC_LAG}) and S.bench_eq == 30 and fee == 0
+                  'tc_bps': E.TC_BPS, 'signal_lag': E.SIGNAL_LAG}) and S.bench_eq == 30 and fee == 0
 is_headline = is_base and tuple(S.period) == BASE['period']
 T, Tb = res['table'], base['table']
 r_s, r_b, r_c = res['r_s'], res['r_b'], res['r_c']
 bench_name = f'{S.bench_eq}/{100 - S.bench_eq} portfolio'
 
-chk_t2, chk_t2c, chk_la, chk_cut, chk_first, chk_last, chk_n = notebook_check()
-chk_all = pd.concat([chk_t2, chk_t2c])
+chk_tables, chk_la, chk_d, chk_cut, chk_first, chk_last, chk_n = notebook_check()
+chk_all = pd.concat(list(chk_tables.values()))
 n_ok, n_all = (chk_all['Match'] == '✓').sum(), len(chk_all)
 
 # ---------------------------------------------------------------- header ----------
@@ -376,11 +435,13 @@ with tab_perf:
         f"- **Alpha {T.loc['Alpha (p.a.)', 'Strategy']:.2%} p.a., t = {t_a:.2f}.** "
         + ('Statistically significant at 5% (|t| > 1.96).' if abs(t_a) > 1.96 else
            'Not statistically significant (|t| < 1.96): a different risk profile, not proven skill.') + "\n"
-        f"- **Information ratio {T.loc['Information ratio', 'Strategy']:.2f}.** Alpha per unit of strategy-specific risk.")
+        f"- **Appraisal ratio {T.loc['Information ratio', 'Strategy']:.2f}** (information ratio = alpha / residual risk). "
+        f"As active return over tracking error it is {T.loc['Alternative IR (active return / tracking error)', 'Strategy']:.2f}.")
     c2.caption('Daily total returns, 252 days p.a. Average return = mean × 252; volatility = st. dev. × √252; '
                'Sharpe on excess returns over the ECB deposit rate (undefined for cash); alpha and beta from regressing '
-               'daily excess returns on the 30/70\'s; alpha annualized, beta not. Strategy net of ETF fees and trading '
-               'costs, before management fees unless set on the left; 30/70 gross.')
+               'daily excess returns on the 30/70\'s; alpha annualized, beta not. Strategy and 30/70 net of ETF fees and '
+               'the same trading costs, including the first purchase; before management and custody fees unless set on '
+               'the left. Maximum drawdown counts the starting value as a possible peak.')
     st.download_button('Download daily returns (CSV)',
                        pd.DataFrame({'strategy': r_s, 'portfolio_30_70': r_b, 'cash': r_c}).to_csv(),
                        'allweather_daily_returns.csv', 'text/csv')
@@ -390,43 +451,47 @@ full = run_full(KW, S.bench_eq / 100, eval_end, fee)
 full_base = run_full(BASE_KW, 0.30, eval_end, 0.0)
 
 with tab_hold:
-    st.markdown('**The client\'s question: what if I hold for three years?** Every possible holding period since '
-                'February 2014 (notebook Figure 7 and Table 2c), with your assumptions.')
+    st.markdown('**The client\'s question: what if I hold for three years?** Every possible holding period in the '
+                'selected window (prospectus: the ten-year window; notebook Figure 5 and Table 2c), with your assumptions.')
     hy = st.select_slider('Holding period (years)', options=[1, 2, 3, 4, 5], value=E.HOLDING_YEARS, key='hold_years')
-    series = {'Strategy': full['r_s'], 'Benchmark': full['r_b'], 'Cash': full['r_c']}
+    series = {'Strategy': r_s, 'Benchmark': r_b, 'Cash': r_c}
     if not is_base:
-        series[BASE_NAME] = full_base['r_s']
-    roll, htab = E.holding_table(series, hy)
-    names = {'Strategy': 'Strategy', 'Benchmark': bench_name, 'Cash': CASH_NAME, BASE_NAME: BASE_NAME}
-    style = {'Strategy': (C_STRAT, 'solid', 2), 'Benchmark': (C_BENCH, 'solid', 2), 'Cash': (C_CASH, 'dash', 2),
-             BASE_NAME: (C_BASE, 'dot', 1.6)}
-    fh = go.Figure()
-    for kname in series:
-        color, dash, width = style[kname]
-        fh.add_trace(go.Scatter(x=roll.index, y=roll[kname] * 100, name=names[kname],
-                                line=dict(color=color, dash=dash, width=width), hovertemplate='%{y:.2f}%'))
-    fh.add_hline(y=0, line=dict(color='#888888', width=1))
-    fh.update_layout(height=430, hovermode='x unified', template='plotly_white', yaxis_title='% p.a.',
-                     legend=dict(orientation='h', y=1.02, yanchor='bottom', x=0), margin=dict(l=10, r=10, t=85, b=10),
-                     title=dict(text=f'Annualized return over every {hy}-year holding period (shown at the end date)',
-                                y=0.98, yanchor='top'))
-    st.plotly_chart(fh, width='stretch')
-    c1, c2 = st.columns([1.3, 1])
-    ht = htab.rename(index=names).copy()
-    for ccol in ['Worst', 'Median', 'Best']:
-        ht[ccol] = ht[ccol].map('{:.2%}'.format)
-    for ccol in ['Share of periods with a gain', 'Share of periods beating cash']:
-        ht[ccol] = ht[ccol].map(lambda x: '–' if pd.isna(x) else f'{x:.0%}')
-    c1.dataframe(ht, width='stretch')
-    beat_b = (roll['Strategy'] > roll['Benchmark']).mean()
-    c2.markdown(
-        f"Entering on any day since {full['r_s'].index[0]:%b %Y} and holding for {hy} year{'s' if hy > 1 else ''} "
-        f"made money in **{htab.loc['Strategy', 'Share of periods with a gain']:.0%}** of cases and beat cash in "
-        f"**{htab.loc['Strategy', 'Share of periods beating cash']:.0%}** "
-        f"(30/70: {htab.loc['Benchmark', 'Share of periods beating cash']:.0%}). The worst {hy}-year result was "
-        f"{htab.loc['Strategy', 'Worst']:.2%} a year. The 30/70 beat the strategy in {1 - beat_b:.0%} of the periods: "
-        f"the price of lower risk.")
-    c2.caption(f'{len(roll):,} overlapping periods of {int(hy * 252)} trading days. Same formulas as notebook cell c023.')
+        series[BASE_NAME] = base['r_s']
+    if len(r_s) <= hy * 252 + 20:
+        st.info('The selected window is too short for this holding period.')
+    else:
+        roll, htab = E.holding_table(series, hy)
+        names = {'Strategy': 'Strategy', 'Benchmark': bench_name, 'Cash': CASH_NAME, BASE_NAME: BASE_NAME}
+        style = {'Strategy': (C_STRAT, 'solid', 2), 'Benchmark': (C_BENCH, 'solid', 2), 'Cash': (C_CASH, 'dash', 2),
+                 BASE_NAME: (C_BASE, 'dot', 1.6)}
+        fh = go.Figure()
+        for kname in series:
+            color, dash, width = style[kname]
+            fh.add_trace(go.Scatter(x=roll.index, y=roll[kname] * 100, name=names[kname],
+                                    line=dict(color=color, dash=dash, width=width), hovertemplate='%{y:.2f}%'))
+        fh.add_hline(y=0, line=dict(color='#888888', width=1))
+        fh.update_layout(height=430, hovermode='x unified', template='plotly_white', yaxis_title='% p.a.',
+                         legend=dict(orientation='h', y=1.02, yanchor='bottom', x=0), margin=dict(l=10, r=10, t=85, b=10),
+                         title=dict(text=f'Annualized return over every {hy}-year holding period (shown at the end date)',
+                                    y=0.98, yanchor='top'))
+        st.plotly_chart(fh, width='stretch')
+        c1, c2 = st.columns([1.3, 1])
+        ht = htab.rename(index=names).copy()
+        for ccol in ['Worst', 'Median', 'Best']:
+            ht[ccol] = ht[ccol].map('{:.2%}'.format)
+        for ccol in ['Share of periods with a gain', 'Share of periods beating cash']:
+            ht[ccol] = ht[ccol].map(lambda x: '–' if pd.isna(x) else f'{x:.0%}')
+        c1.dataframe(ht, width='stretch')
+        beat_b = (roll['Strategy'] > roll['Benchmark']).mean()
+        c2.markdown(
+            f"Entering on any day in the window and holding for {hy} year{'s' if hy > 1 else ''} made money in "
+            f"**{htab.loc['Strategy', 'Share of periods with a gain']:.0%}** of cases and beat cash in "
+            f"**{htab.loc['Strategy', 'Share of periods beating cash']:.0%}** "
+            f"(30/70: {htab.loc['Benchmark', 'Share of periods with a gain']:.0%} and "
+            f"{htab.loc['Benchmark', 'Share of periods beating cash']:.0%}). The worst {hy}-year result was "
+            f"{htab.loc['Strategy', 'Worst']:.1%} a year. The strategy was ahead of the 30/70 in {beat_b:.0%} of the periods.")
+        c2.caption(f'{len(roll):,} overlapping periods of {int(hy * 252)} trading days; they overlap, so the window holds only '
+                   f'{len(r_s) // int(hy * 252)} separate blocks. Same formulas as the notebook.')
 
 with tab_per:
     st.markdown('**Standard periods** (notebook Table 2b): the last 3, 5 and 10 years and the full period, all ending '
@@ -439,14 +504,21 @@ with tab_per:
     ptab.index = ptab.index.set_names(['Period', 'Portfolio'])
     st.dataframe(ptab, width='stretch', height=36 * (len(ptab) + 1) + 3)
 
-    st.markdown('**Market regimes** (notebook Table 4): performance in the four regimes, over the full period since '
-                'February 2014, with your assumptions.')
+    st.markdown('**Market regimes** (notebook Table 4): performance while the ECB deposit rate was negative, in the '
+                '2022 inflation shock and since 2023, cut from the full period since February 2014, with your assumptions.')
     rseries = {'Strategy': full['r_s']}
     if not is_base:
         rseries[BASE_NAME] = full_base['r_s']
     rseries[bench_name] = full['r_b']
     rseries[CASH_NAME] = full['r_c']
-    reg = E.regime_stats(rseries, rf_daily)
+    if 'gold' in assets:
+        nog = run_full(tuple(sorted({**kw, 'assets': tuple(a for a in assets if a != 'gold')}.items())),
+                       S.bench_eq / 100, eval_end, fee)
+        rseries_tab = {**rseries, 'Without gold': nog['r_s']}
+    else:
+        rseries_tab = rseries
+    reg = E.regime_stats(rseries, rf_daily, rf_ann)
+    reg_tab = E.regime_stats(rseries_tab, rf_daily, rf_ann)
     colors = {'Strategy': C_STRAT, BASE_NAME: C_BASE, bench_name: C_BENCH, CASH_NAME: C_CASH}
     fr = make_subplots(rows=1, cols=2, subplot_titles=('CAGR (% p.a.)', 'Sharpe ratio'), horizontal_spacing=0.08)
     regimes_present = list(dict.fromkeys(reg.index.get_level_values(0)))
@@ -463,18 +535,23 @@ with tab_per:
     fr.update_layout(barmode='group', height=460, template='plotly_white',
                      legend=dict(orientation='h', y=-0.2, yanchor='top', x=0), margin=dict(l=10, r=10, t=40, b=40))
     st.plotly_chart(fr, width='stretch')
-    rt = reg.copy()
+    rt = reg_tab.copy()
     rt['CAGR'] = rt['CAGR'].map('{:.2%}'.format)
+    rt['Cumulative return'] = rt['Cumulative return'].map('{:.2%}'.format)
     rt['Volatility'] = rt['Volatility'].map('{:.2%}'.format)
     rt['Sharpe'] = rt['Sharpe'].map(lambda x: '–' if pd.isna(x) else f'{x:.2f}')
     rt['Days'] = rt['Days'].astype(int)
     rt.index = rt.index.set_names(['Regime', 'Portfolio'])
     st.dataframe(rt, width='stretch')
+    st.caption('CAGR is annualized within each regime; for the single year 2022 read the cumulative return.')
     sh = reg['Sharpe'].unstack()
     wins = [kk.split(' (')[0] for kk in regimes_present if sh.loc[kk, 'Strategy'] > sh.loc[kk, bench_name]]
     st.markdown(f"The strategy had a higher Sharpe ratio than the 30/70 in **{len(wins)} of {len(regimes_present)}** "
                 f"regimes" + (f": {', '.join(wins)}." if wins else '.')
                 + ' A setting that only wins in one regime, such as the gold rally since 2023, is fragile.')
+    full_tbl = pd.DataFrame({'Strategy': full['table']['Strategy'], bench_name: full['table']['Benchmark']})
+    st.caption(f"Full period since {full['r_s'].index[0]:%b %Y}: Sharpe ratio {full_tbl.loc['Sharpe ratio', 'Strategy']:.2f} "
+               f"vs {full_tbl.loc['Sharpe ratio', bench_name]:.2f} for the 30/70.")
 
 with tab_alloc:
     strat = res['strat']
@@ -576,27 +653,26 @@ with tab_impl:
 
 with tab_check:
     st.markdown(f"**Is the app consistent with the notebook?** Independently of the settings on the left, the app "
-                f"recomputes the notebook's base case with the functions copied from `{NOTEBOOK_NAME}`: Table 2 over the "
-                f"headline window ({chk_first:%d %b %Y} – {chk_last:%d %b %Y}, {chk_n} trading days) and Table 2c "
-                f"(3-year holding periods since Feb 2014), and compares every figure with the prospectus.")
+                f"recomputes the notebook's base case with the functions copied from `{NOTEBOOK_NAME}` (ten-year window "
+                f"{chk_first:%d %b %Y} – {chk_last:%d %b %Y}, {chk_n} trading days, and the full period since Feb 2014) "
+                f"and compares every figure the final prospectus prints.")
     c1, c2, c3 = st.columns(3)
     c1.metric('Figures matching the prospectus', f'{n_ok} / {n_all}')
-    c2.metric('Look-ahead test (notebook 9.1)', 'passed' if chk_la else 'FAILED')
+    c2.metric('Look-ahead tests (notebook 1a, 1b)', 'passed' if chk_la else 'FAILED')
     c3.metric('Data used', 'live API' if info['source'] == 'live' else 'saved snapshot')
 
     def _style(col):
         return ['color: #1E7B34; font-weight: 600' if v == '✓' else
                 'color: #B7791F; font-weight: 600' if v == '≈' else 'color: #B42318; font-weight: 600' for v in col]
-    st.markdown('**Table 2 – performance, ten-year headline window**')
-    st.dataframe(chk_t2.style.apply(_style, subset=['Match']), width='stretch', hide_index=True,
-                 height=36 * (len(chk_t2) + 1) + 3)
-    st.markdown('**Table 2c – 3-year holding periods since February 2014**')
-    st.dataframe(chk_t2c.style.apply(_style, subset=['Match']), width='stretch', hide_index=True,
-                 height=36 * (len(chk_t2c) + 1) + 3)
+    for group, tbl in chk_tables.items():
+        st.markdown(f'**{group}**')
+        st.dataframe(tbl.style.apply(_style, subset=['Match']), width='stretch', hide_index=True,
+                     height=36 * (len(tbl) + 1) + 3)
     st.caption(f"✓ = equal to the prospectus at the printed precision (difference at most half a unit of the last digit); "
                f"≈ = within a few units of that digit, typically because Yahoo Finance revised historical prices or "
-               f"distributions after the notebook was run; ✗ = different. Look-ahead test: all returns after "
-               f"{chk_cut:%d %b %Y} are altered, and the strategy's value up to that date must stay the same.")
+               f"distributions after the notebook was run; ✗ = different. Look-ahead tests: (1a) changing all returns from "
+               f"{chk_d:%d %b %Y} onwards leaves the weights traded on that day unchanged; (1b) changing all returns after "
+               f"{chk_cut:%d %b %Y} leaves the strategy's value up to that date unchanged.")
 
 with tab_method:
     st.markdown(f"""
@@ -612,19 +688,26 @@ start is February 2014. Rows with a missing quote are dropped ({info['dropped_ro
 
 **Windows.** The prospectus headline is the last ten years (€1 invested at the close of 31 Oct 2016). The full
 period since February 2014 is shown alongside: it includes 2014–2016, which were strong for balanced portfolios.
-Holding periods and market regimes always use the full period, as in the notebook.
+Holding periods use the selected window (prospectus: ten years); market regimes are cut from the full period, as in the notebook.
 
 **Allocation rule.** At each rebalancing close, weight wᵢ = (1/σᵢ) / Σⱼ(1/σⱼ), with σ estimated from daily returns
 over the chosen window. Holdings drift between rebalancing dates. Long-only and fully invested, unless a volatility
 target is switched on: the portfolio is then scaled to the target, capped at the maximum gross exposure, and
 borrowing costs the ECB rate plus the funding spread.
 
-**No look-ahead.** Weights use data up to a trading day's close and earn returns from the next day (lag 1, same-day
-closing auction). With "Next-day close (lag 2)" trades are executed one trading day after the signal, again at the close.
+**Timing (only information available at the time).** On the last trading day of each month the order goes into
+the Xetra closing auction; the weights use returns **up to the previous close** (signal lag 1), so the order can be
+prepared before the auction, and the new weights earn returns from the next day. The other execution options are the
+notebook's robustness variants: a same-close signal (idealised, not executable), a signal two days old, and an order
+one trading day after month-end (the 30/70 then trades on the same calendar).
 
-**Benchmarks.** (1) Cash at the ECB deposit rate, the alternative the clients actually hold (retail *Tagesgeld*
-differed). (2) 30/70: equity share in iShares Core MSCI World (EUNL), the rest in iShares Core € Govt Bond (EUNH),
-rebalanced monthly, before costs; the reference for alpha and beta.
+**Costs.** 5 bp per euro traded for the strategy and the 30/70, including the first purchase, whose cost is part of
+the first return. Costs reduce the invested capital, so the portfolio never holds more than 100%. The Xetra-Gold custody
+fee (0.025% a month) and management fees are not deducted in the base case; both can be switched on.
+
+**Benchmarks.** (1) Cash at the ECB deposit rate, a policy-rate proxy for the return on overnight cash (bank deposit
+rates differed). (2) 30/70: equity share in iShares Core MSCI World (EUNL), the rest in iShares Core € Govt Bond (EUNH),
+rebalanced monthly, net of the same trading costs; the reference for alpha and beta.
 
 **Limitations.** A backtest over one sample with one severe stress episode (2022). Choosing the best settings after
 looking at the results would be overfitting: the app shows sensitivity, it does not pick parameters.

@@ -2,10 +2,10 @@
 Calculation engine of the Elbtor All-Weather Reserve app.
 
 The data, strategy and performance functions below are copied unchanged from the group notebook
-`2270_FM_Elbtor_AllWeather_v7.ipynb`. What is added for the app:
+`2270_FM_Elbtor_AllWeather_vFINAL.ipynb`. What is added for the app:
   * the data download is wrapped in functions (`download_raw`, `build_returns`) so the app can cache it;
   * `evaluate`, `holding_table`, `period_table` and `regime_stats` bundle notebook cells
-    c014-c018, c021, c023 and c034 so they can be rerun with the user's assumptions.
+    the notebook's Table 2, 2b, 2c and 4 cells so they can be rerun with the user's assumptions.
 With the default assumptions the app reproduces the notebook's (and the prospectus') numbers.
 """
 import numpy as np
@@ -27,7 +27,7 @@ RF_SERIES = 'ECBDFR'
 
 VOL_WINDOW = 60
 REBAL_FREQ = 'M'
-EXEC_LAG = 1
+SIGNAL_LAG = 1      # weights traded on day t use returns up to t-1 (vFINAL); 0 = same close, not executable
 TC_BPS = 5
 TARGET_VOL = None
 MAX_GROSS = 1.0
@@ -39,6 +39,7 @@ BENCH_FREQ = 'M'
 
 HOLDING_YEARS = 3                  # recommended minimum holding period (strategic reserve)
 MGMT_FEE_ILLUSTRATIVE = 0.003      # illustrative management fee (not part of the backtest)
+GOLD_CUSTODY_PA = 0.003            # Xetra-Gold custody fee 0.025% per month; sensitivity only
 
 LABELS = {'equity': 'MSCI World (EUR)', 'bonds': 'German govt 2.5-5.5y', 'gold': 'Xetra-Gold',
           'bond_short': 'German govt 1.5-2.5y', 'bond_broad': 'Euro govt (all maturities)'}
@@ -104,21 +105,23 @@ def build_returns(close_raw, divs, rf_raw):
 
 # --- Section 3: the strategy (verbatim from notebook cell c013) ----------------------
 def target_weights(r, window, target_vol=None, max_gross=1.0):
-    """Inverse-volatility weights using returns up to and including day t."""
+    """Inverse-volatility weights using returns up to and including day t.
+    r: DataFrame of daily simple returns, one column per asset.
+    target_vol=None -> fully invested (weights sum to 1); otherwise scaled to the target, capped."""
     cols = list(r.columns)
-    vol = r.rolling(window).std() * np.sqrt(252)
+    vol = r.rolling(window).std() * np.sqrt(252)                 # annualized vol of each asset
     inv_vol = 1 / vol
-    w = inv_vol.div(inv_vol.sum(axis=1), axis=0)
+    w = inv_vol.div(inv_vol.sum(axis=1), axis=0)                 # inverse-vol weights, sum to 1
     cov = {(a, b): r[a].rolling(window).cov(r[b]) * 252 for a in cols for b in cols}
     port_var = sum(w[a] * w[b] * cov[(a, b)] for a in cols for b in cols)
-    port_vol = np.sqrt(port_var)
+    port_vol = np.sqrt(port_var)                                 # ex-ante vol of the unlevered portfolio
     if target_vol is None:
         scale = pd.Series(1.0, index=r.index).where(port_vol.notna())
     else:
-        scale = (target_vol / port_vol).clip(upper=max_gross)
+        scale = (target_vol / port_vol).clip(upper=max_gross)    # leverage needed, capped
     weights = w.mul(scale, axis=0)
     risk_contrib = pd.DataFrame({a: w[a] * sum(w[b] * cov[(a, b)] for b in cols) for a in cols}
-                                ).div(port_var, axis=0)
+                                ).div(port_var, axis=0)          # shares of portfolio variance
     return weights, scale, port_vol, risk_contrib
 
 
@@ -130,44 +133,55 @@ def rebalance_flags(index, freq):
     return period != period.shift(-1)
 
 
-def backtest(rets, target_w, rf_ann, rebal, tc=0.0, spread=0.0, floor_borrow=True, start=None):
-    """Day-by-day simulation of a portfolio of ETFs plus a cash/borrowing leg (holdings drift)."""
+def backtest(rets, target_w, rf_ann, rebal, tc=0.0, spread=0.0, floor_borrow=True, start=None, hold_fee=None):
+    """Day-by-day simulation of a portfolio of ETFs plus a cash/borrowing leg.
+    rets      daily simple returns (one column per asset)
+    target_w  target weights decided at each close (NaN = not yet available)
+    rf_ann    risk-free rate in % p.a.;  rebal: True on rebalancing days
+    hold_fee  optional dict {asset: annual holding fee}, deducted daily (ACT/365) from that holding
+    Holdings drift between rebalancing days. The initial purchase is made at the close of the first rebalancing day
+    and its cost is part of the FIRST evaluated return (return base = the 1 EUR before costs). Returns a DataFrame
+    with NAV, returns, end-of-day weights, turnover and a return attribution."""
     dates = rets.index
     R = rets.values
     W = target_w.reindex(index=dates, columns=rets.columns).values
     valid = ~np.isnan(W).any(axis=1)
     reb = rebal.reindex(dates).fillna(False).values.astype(bool) & valid
-    if start is not None:
-        reb = reb & (dates >= pd.Timestamp(start))
-    start_i = int(np.argmax(reb))
+    if start is not None:                               # the first investment is made on the first valid day on/after `start`,
+        reb = reb & (dates >= pd.Timestamp(start))      # whatever the rebalancing frequency, so that variants start on the same day
+        reb[int(np.argmax(valid & (dates >= pd.Timestamp(start))))] = True
+    start_i = int(np.argmax(reb))                       # first valid rebalancing day = inception
     days = dates.to_series().diff().dt.days.fillna(0).values
     rf_prev = (rf_ann.reindex(dates).shift(1).bfill() / 100).values
+    fee_vec = np.array([(hold_fee or {}).get(c, 0.0) for c in rets.columns])
 
     n, k = R.shape
     nav = np.full(n, np.nan); w_eod = np.full((n, k), np.nan); cash_w = np.full(n, np.nan)
     turnover = np.zeros(n); cost = np.zeros(n); c_assets = np.zeros((n, k)); c_cash = np.zeros(n)
-    hold = np.zeros(k)
-    cash = 1.0
+    hold = np.zeros(k)       # euro value held in each asset
+    cash = 1.0               # start with 1 EUR in cash, invested at the first close
     for i in range(start_i, n):
-        v_prev = 1.0 if i == start_i else nav[i - 1]
+        v_prev = 1.0 if i <= start_i + 1 else nav[i - 1]          # the first return is measured from the 1 EUR before entry costs
         if i > start_i:
-            pnl_assets = hold * R[i]
+            pnl_assets = hold * (R[i] - fee_vec * days[i] / 365)       # market moves of day i (net of any holding fee)
             if cash >= 0:
-                cash_rate = rf_prev[i]
+                cash_rate = rf_prev[i]                                 # deposit at rf
             else:
                 cash_rate = (max(rf_prev[i], 0) if floor_borrow else rf_prev[i]) + spread
-            pnl_cash = cash * cash_rate * days[i] / 360
+            pnl_cash = cash * cash_rate * days[i] / 360                # ACT/360 accrual
             hold = hold + pnl_assets
             cash = cash + pnl_cash
             c_assets[i] = pnl_assets / v_prev
             c_cash[i] = pnl_cash / v_prev
         v = hold.sum() + cash
-        if reb[i]:
-            new_hold = W[i] * v
+        if reb[i]:                                                     # trade at today's close
+            c = 0.0                                                    # costs reduce the invested capital:
+            for _ in range(6):                                         # c depends on the trade, the trade on c
+                c = tc * np.abs(W[i] * (v - c) - hold).sum()
+            new_hold = W[i] * (v - c)
             traded = np.abs(new_hold - hold).sum()
-            c = tc * traded
             hold = new_hold
-            cash = v - hold.sum() - c
+            cash = (v - c) - hold.sum()                                # 0 when the weights sum to 100%
             turnover[i] = traded / v
             cost[i] = c / v_prev
             v = v - c
@@ -177,7 +191,9 @@ def backtest(rets, target_w, rf_ann, rebal, tc=0.0, spread=0.0, floor_borrow=Tru
 
     out = pd.DataFrame(w_eod, index=dates, columns=['w_' + c for c in rets.columns])
     out.insert(0, 'nav', nav)
-    out['ret'] = out['nav'].pct_change()
+    ret = out['nav'].pct_change()
+    ret.iloc[start_i + 1] = nav[start_i + 1] / 1.0 - 1.0              # includes the entry cost
+    out['ret'] = ret
     out['cash_w'] = cash_w
     out['gross'] = np.abs(w_eod).sum(axis=1)
     out['turnover'] = turnover
@@ -190,33 +206,45 @@ def backtest(rets, target_w, rf_ann, rebal, tc=0.0, spread=0.0, floor_borrow=Tru
 
 def run_strategy(rets, rf_ann, assets=STRATEGY_ASSETS, window=VOL_WINDOW, target_vol=TARGET_VOL,
                  max_gross=MAX_GROSS, freq=REBAL_FREQ, tc_bps=TC_BPS, spread=FUNDING_SPREAD,
-                 floor_borrow=FUNDING_FLOOR, lag=EXEC_LAG, start=None):
-    """Builds target weights for the chosen assets and runs the backtest on all sleeves."""
+                 floor_borrow=FUNDING_FLOOR, signal_lag=SIGNAL_LAG, trade_delay=0, hold_fee=None, start=None):
+    """Builds target weights for the chosen assets and runs the backtest on all sleeves.
+    signal_lag   the weights traded on day t use returns up to day t - signal_lag
+    trade_delay  variant: the order is placed this many trading days after the rebalancing day"""
     w, scale, port_vol, rc = target_weights(rets[assets], window, target_vol, max_gross)
-    w = w.shift(lag - 1)
+    w = w.shift(signal_lag)
     W = pd.DataFrame(0.0, index=rets.index, columns=rets.columns)
     W[assets] = w
-    res = backtest(rets, W, rf_ann, rebalance_flags(rets.index, freq),
-                   tc=tc_bps / 1e4, spread=spread, floor_borrow=floor_borrow, start=start)
-    res['target_scale'] = scale.shift(lag - 1).reindex(res.index)
+    flags = rebalance_flags(rets.index, freq)
+    if trade_delay:
+        flags = flags.shift(trade_delay, fill_value=False)
+        if start is not None:                     # the delayed order is placed `trade_delay` trading days after the signal date
+            start = rets.index[rets.index.searchsorted(pd.Timestamp(start)) + trade_delay]
+    res = backtest(rets, W, rf_ann, flags, tc=tc_bps / 1e4, spread=spread, floor_borrow=floor_borrow,
+                   start=start, hold_fee=hold_fee)
+    res['target_scale'] = scale.shift(signal_lag).reindex(res.index)
     res['at_cap'] = (res['target_scale'] >= max_gross - 1e-9) if target_vol is not None else np.nan
-    res['exante_vol'] = (port_vol * scale).shift(lag - 1).reindex(res.index)
+    res['exante_vol'] = (port_vol * scale).shift(signal_lag).reindex(res.index)
     for a in assets:
-        res['rc_' + a] = rc[a].shift(lag - 1).reindex(res.index)
+        res['rc_' + a] = rc[a].shift(signal_lag).reindex(res.index)
     return res
 
 
 # --- Section 5: performance measures (verbatim from notebook cell c018) ---------------
+def max_drawdown(r):
+    """Largest peak-to-trough fall; the starting value 1 counts as a possible peak."""
+    w = np.r_[1.0, (1 + r).cumprod().values]
+    return float((1 - w / np.maximum.accumulate(w)).max())
+
+
 def perf_stats(r, rf, rb=None):
     """Annualized performance measures of daily returns r (Series), risk-free rf, benchmark rb."""
     ex = r - rf
     wealth = (1 + r).cumprod()
-    hwm = wealth.cummax()
     s = {'Annualized average return': r.mean() * 252,
          'CAGR': wealth.iloc[-1] ** (252 / len(r)) - 1,
          'Volatility': r.std() * np.sqrt(252),
          'Sharpe ratio': ex.mean() * 252 / (ex.std() * np.sqrt(252)) if ex.std() > 0 else np.nan,
-         'Maximum drawdown': ((hwm - wealth) / hwm).max()}
+         'Maximum drawdown': max_drawdown(r)}
     if rb is not None:
         exb = rb - rf
         beta = ex.cov(exb) / exb.var()
@@ -229,7 +257,7 @@ def perf_stats(r, rf, rb=None):
                   'Alpha t-stat': alpha_d / se_alpha,
                   'Beta': beta,
                   'Information ratio': alpha_d * 252 / (resid.std() * np.sqrt(252)),
-                  'IR (active return / tracking error)': active.mean() * 252 / (active.std() * np.sqrt(252)),
+                  'Alternative IR (active return / tracking error)': active.mean() * 252 / (active.std() * np.sqrt(252)),
                   'Tracking error': active.std() * np.sqrt(252)})
     return pd.Series(s)
 
@@ -239,8 +267,9 @@ PCT_ROWS = ['Annualized average return', 'CAGR', 'Volatility', 'Maximum drawdown
 
 
 def drawdown(r):
-    w = (1 + r).cumprod()
-    return -(w.cummax() - w) / w.cummax()
+    """Drawdown path from the running peak; the starting value 1 counts as a possible peak."""
+    w = np.r_[1.0, (1 + r).cumprod().values]
+    return pd.Series(w[1:] / np.maximum.accumulate(w)[1:] - 1, index=r.index)
 
 
 # --- Inception rule (notebook cell c014) ---------------------------------------------
@@ -287,8 +316,15 @@ def evaluate(rets, rf_ann, rf_daily, strategy_kw=None, bench_weights=None, eval_
 
     strat = run_strategy(rets, rf_ann, start=inception, **strategy_kw)
     r_s = strat['ret'].dropna() - mgmt_fee / 252
-    bench = backtest(rets, bench_weight_frame(rets, bench_weights), rf_ann,
-                     rebalance_flags(rets.index, BENCH_FREQ), start=inception)
+    # 30/70 net of the same trading cost; with a delayed order it uses the same trading calendar (notebook bench_returns)
+    delay = strategy_kw.get('trade_delay', 0)
+    flags = rebalance_flags(rets.index, BENCH_FREQ)
+    b_start = inception
+    if delay:
+        flags = flags.shift(delay, fill_value=False)
+        b_start = rets.index[rets.index.searchsorted(inception) + delay]
+    bench = backtest(rets, bench_weight_frame(rets, bench_weights), rf_ann, flags,
+                     tc=strategy_kw.get('tc_bps', TC_BPS) / 1e4, start=b_start)
     r_b = bench['ret'].dropna()
     rf_s = rf_daily.loc[r_s.index]
     r_c = rf_s.copy()                             # cash benchmark = the risk-free accrual itself
@@ -298,6 +334,7 @@ def evaluate(rets, rf_ann, rf_daily, strategy_kw=None, bench_weights=None, eval_
     stats_b = perf_stats(r_b, rf_s)
     stats_c = perf_stats(r_c, rf_s)
     table = pd.DataFrame({'Strategy': stats_s, 'Benchmark': stats_b, 'Cash': stats_c}).reindex(stats_s.index)
+    table.loc['Beta', 'Benchmark'] = 1.0                      # beta of the benchmark to itself
     table.loc['Beta vs MSCI World (EUR)'] = [(r_s - rf_s).cov(r_eq - rf_s) / (r_eq - rf_s).var(),
                                              (r_b - rf_s).cov(r_eq - rf_s) / (r_eq - rf_s).var(), np.nan]
     table.loc['Return above cash (CAGR difference)'] = [stats_s['CAGR'] - stats_c['CAGR'],
@@ -365,17 +402,20 @@ def indicative_risk_class(vol):
     return 1 + sum(vol > b for b in bands)
 
 
-# --- Table 4: performance by market regime (notebook cell c034) ----------------------
-REGIMES = {'QE and low rates (2014-2015)': ('1900-01-01', '2015-12-31'),
-           'Negative rates (2016-2021)': ('2016-01-01', '2021-12-31'),
-           'Inflation shock (2022)': ('2022-01-01', '2022-12-31'),
-           'Normalisation (2023-)': ('2023-01-01', '2100-12-31')}
+# --- Table 4: performance by market regime (notebook vFINAL) ---------------------------
+def regimes(rf_ann):
+    """Negative ECB deposit rate (dates from the data), inflation shock 2022, normalisation since 2023."""
+    neg = rf_ann[rf_ann < 0]
+    a, b = neg.index[0], neg.index[-1]
+    return {f'Deposit rate below 0% ({a:%b %Y} - {b:%b %Y})': (a, b),
+            'Inflation shock (2022)': (pd.Timestamp('2022-01-01'), pd.Timestamp('2022-12-31')),
+            'Normalisation (2023-)': (pd.Timestamp('2023-01-01'), pd.Timestamp('2100-12-31'))}
 
 
-def regime_stats(series, rf_s, min_days=20):
+def regime_stats(series, rf_s, rf_ann, min_days=20):
     """series: dict label -> daily returns. Same formulas as notebook Table 4."""
     rows = {}
-    for name, (a, b) in REGIMES.items():
+    for name, (a, b) in regimes(rf_ann).items():
         for lab, r in series.items():
             rr = r.loc[a:b]
             if len(rr) < min_days:
@@ -383,6 +423,7 @@ def regime_stats(series, rf_s, min_days=20):
             rf_ = rf_s.loc[rr.index]
             exr = rr - rf_
             rows[(name, lab)] = {'CAGR': (1 + rr).prod() ** (252 / len(rr)) - 1,
+                                 'Cumulative return': (1 + rr).prod() - 1,
                                  'Volatility': rr.std() * np.sqrt(252),
                                  'Sharpe': exr.mean() / exr.std() * np.sqrt(252) if exr.std() > 0 else np.nan,
                                  'Days': len(rr)}
@@ -399,6 +440,21 @@ def lookahead_test(rets, rf_ann, inception, strategy_kw=None):
     rets_mod.loc[rets_mod.index > cut] = rets_mod.loc[rets_mod.index > cut] * -3 + 0.01
     nav_mod = run_strategy(rets_mod, rf_ann, start=inception, **strategy_kw)['nav']
     return bool(np.allclose(nav_mod.loc[:cut], nav.loc[:cut])), cut
+
+
+def information_set_test(rets, signal_lag=SIGNAL_LAG):
+    """Notebook vFINAL test (1a): change every return from a rebalancing day d onwards;
+    the weights traded up to and including d must not change. Returns (passed, d)."""
+    def traded_weights(rets_in, lag):
+        w_, _, _, _ = target_weights(rets_in[STRATEGY_ASSETS], VOL_WINDOW, TARGET_VOL, MAX_GROSS)
+        return w_.shift(lag)
+    reb = rebalance_flags(rets.index, REBAL_FREQ).values & traded_weights(rets, signal_lag).notna().all(axis=1).values
+    d = rets.index[reb][len(rets.index[reb]) // 2]
+    mod = rets.copy()
+    mod.loc[mod.index >= d] = mod.loc[mod.index >= d] * -3 + 0.01
+    ok = np.allclose(traded_weights(mod, signal_lag).loc[:d].values, traded_weights(rets, signal_lag).loc[:d].values,
+                     equal_nan=True)
+    return bool(ok), d
 
 
 def fmt_value(row, x):

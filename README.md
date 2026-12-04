@@ -3,7 +3,7 @@
 Optional application for the **2270 Financial Modeling** group assignment (Nova SBE).
 Elbtor Asset Management is a fictional asset manager; this is not investment advice.
 
-**Live app:** https://elbtor-allweather.streamlit.app · **Notebook:** `2270_FM_Elbtor_AllWeather_v7.ipynb`
+**Live app:** https://elbtor-allweather.streamlit.app · **Notebook:** `2270_FM_Elbtor_AllWeather_vFINAL.ipynb`
 
 ## What the app does
 
@@ -19,10 +19,11 @@ In the sidebar you can change the main assumptions and immediately see the effec
 |---|---|
 | Volatility window | 60 trading days |
 | Rebalancing | monthly |
-| Trade execution | same-day close (lag 1) |
+| Trade execution | closing auction on the last trading day, signal from the previous close |
 | Gold in the portfolio | yes |
 | Bund sleeve | 2.5–5.5y |
-| Transaction costs | 5 bp |
+| Transaction costs | 5 bp, incl. first purchase, for strategy and 30/70 |
+| Xetra-Gold custody fee | not deducted (can be switched on: 0.30% p.a.) |
 | Management fee | 0 (prospectus illustrates 0.30%) |
 | Volatility target / leverage | off |
 | 30/70 equity share | 30% |
@@ -31,22 +32,22 @@ In the sidebar you can change the main assumptions and immediately see the effec
 Tabs:
 
 - **Performance table** – notebook Table 2 for strategy, 30/70 and cash, with interpretation and risk class.
-- **3-year holding periods** – notebook Figure 7 / Table 2c: how often a holding period of 1–5 years
-  made money and beat cash, since February 2014.
+- **3-year holding periods** – notebook Figure 5 / Table 2c: how often a holding period of 1–5 years
+  made money and beat cash, in the selected window (prospectus: ten years).
 - **Periods & regimes** – notebook Table 2b (3, 5, 10 years, full period) and Table 4 (market regimes).
 - **Allocation, Risk, Calendar years, Costs & attribution** – notebook Sections 6 and 7.
-- **✓ Notebook check** – recomputes the base case with the notebook's settings and compares all figures of
-  prospectus Table 2 and Table 2c (✓ / ≈ / ✗); runs the notebook's look-ahead test.
+- **✓ Notebook check** – recomputes the base case with the notebook's settings and compares 44 figures printed in
+  the final prospectus (✓ / ≈ / ✗); runs the notebook's look-ahead tests (1a, 1b).
 
 Every result is also compared with the prospectus base case, and *Reset* restores it.
 
 ## Consistency with the notebook
 
 `engine.py` contains `target_weights`, `rebalance_flags`, `backtest`, `run_strategy` and `perf_stats`
-copied unchanged from notebook v7, together with its data cleaning, total-return construction, inception
-rule (`EVAL_START = 2016-10-31`), holding-period, period, regime and risk-class calculations.
-The reference values for the *Notebook check* sit in `PROSPECTUS_T2` and `PROSPECTUS_T2C` at the top of
-`app.py` and must be updated if the prospectus changes.
+copied unchanged from notebook vFINAL, together with its data cleaning, total-return construction, inception
+rule (`EVAL_START = 2016-10-31`), signal timing (`SIGNAL_LAG = 1`), holding-period, period, regime and risk-class
+calculations. Run on the same data, the notebook and the app give identical results. The reference values for the
+*Notebook check* sit in the `PROSPECTUS` dictionary at the top of `app.py` and must be updated if the prospectus changes.
 
 ## Data
 
